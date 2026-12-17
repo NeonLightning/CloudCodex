@@ -9,7 +9,7 @@ inline constexpr Shortcut shortcuts[] = {
     {"F3", "Focus the terminal"},
     {"F4", "Preview and choose a theme"},
     {"F5", "Refresh sessions"},
-    {"F6", "Sign in to CloudCLI"},
+    {"F6", "Open account settings"},
     {"F7", "Write a local draft"},
     {"Enter", "Open a selected session or paste a draft"},
     {"Esc", "Close the current dialog"},

@@ -4,9 +4,11 @@ CloudCodex is a desktop terminal for CloudCLI. Browse saved sessions, open Codex
 
 **You need a running CloudCLI server**, a CloudCLI account, and a project directory on the server. Codex also needs to be installed and signed in on that server.
 
+[Browse the theme gallery](THEMES.md)
+
 ## Download
 
-Choose one package from the [latest release](https://github.com/NeonLightning/CloudCodex/releases/latest). All three include [20 themes](themes/README.md), preview images, and fonts.
+Choose one package from the [latest release](https://github.com/NeonLightning/CloudCodex/releases/latest). All three include [20 themes](THEMES.md), preview images, and fonts.
 
 | Platform | Package | When to choose it |
 | --- | --- | --- |
@@ -39,13 +41,15 @@ Click **?** beside **CLOUDCODEX** for the full shortcut list.
 | F2 / F3 | Focus session search / terminal |
 | F4 | Preview and choose a theme |
 | F5 | Refresh sessions |
-| F6 | Open CloudCLI sign-in |
+| F6 | Open account settings |
 | F7 | Draft text locally, then press Enter to paste it for review |
 | Ctrl + Shift + C | Copy selected terminal text |
 | Ctrl + V | Paste |
 | Ctrl + C | Interrupt the running command |
 
 ## Privacy and updates
+
+Open **Settings → Sign out** to disconnect this client and remove its saved login and project path. Theme, font and sidebar preferences are kept. The sign-in screen opens again.
 
 The client saves a token after sign-in and discards the password. Linux uses libsodium with a per-user key in `~/.local/share/cloudcodex/credentials.key`. Windows uses DPAPI for the current user. The project path and display preferences remain readable.
 

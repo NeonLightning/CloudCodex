@@ -85,7 +85,7 @@ void place(int id, int x, int y, int w, int h) {
   SetWindowPos(win, nullptr, x, y, w, h,
                SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
-void layout() {
+void layout(bool switching = false) {
   if (!term)
     return;
   RECT r;
@@ -94,8 +94,8 @@ void layout() {
   H = r.bottom;
   if (!W || !H)
     return;
-  for (auto [id, w] : widgets)
-    if (IsWindowVisible(w))
+  if (switching)
+    for (auto [id, w] : widgets)
       ShowWindow(w, SW_HIDE);
   if (mode == Mode::SignIn) {
     int x = W / 2 - 215, y = max(12, H / 2 - 225);
@@ -111,7 +111,9 @@ void layout() {
   } else if (mode == Mode::Picker || mode == Mode::Commands) {
     bool pick = mode == Mode::Picker;
     int x = 32, y = 60;
-    place(PanelTitle, x, 20, W - 64, 30);
+    place(PanelTitle, x, 20, W - (pick ? 220 : 64), 30);
+    if (pick)
+      place(Login, W - 172, 12, 140, 36);
     if (!pick)
       place(Query, x, y, W - 64, 34);
     place(List, x, pick ? y : y + 46, pick ? 240 : W - 64,
@@ -135,8 +137,7 @@ void layout() {
     place(Hotkeys, 10, 11, 26, 26);
     place(Brand, 39, 10, 148, 30);
     int right = W - 10;
-    for (auto [id, size] : vector<pair<int, int>>{{Login, 89},
-                                                  {Settings, 100},
+    for (auto [id, size] : vector<pair<int, int>>{{Settings, 100},
                                                   {Help, 165},
                                                   {Bash, 72},
                                                   {New, 109}}) {
@@ -158,7 +159,7 @@ void layout() {
 }
 void showMode(Mode next, int focus) {
   mode = next;
-  layout();
+  layout(true);
   SetFocus(ctl(focus));
 }
 unique_ptr<Gdiplus::Bitmap> imageFor(wstring name) {
@@ -455,7 +456,8 @@ void display() {
   InvalidateRect(ctl(Preview), nullptr, TRUE);
 }
 void picker() {
-  put(PanelTitle, L"Settings    /    Theme and terminal font");
+  put(PanelTitle, L"Settings");
+  put(Login, authenticated ? L"Sign out" : L"Sign in");
   put(Apply, L"Apply theme");
   SendMessageW(ctl(List), LB_RESETCONTENT, 0, 0);
   for (auto &[name, t] : themes)
@@ -503,6 +505,43 @@ void action(int id) {
     picker();
     break;
   case Login:
+    if (authenticated) {
+      if (MessageBoxW(mainWin, L"Disconnect this client and clear the saved login?",
+                      L"Sign out", MB_YESNO | MB_DEFBUTTON2) != IDYES)
+        break;
+      auto old = config;
+      config = cloudcli::signedOutConfig(old);
+      try {
+        save();
+      } catch (const exception &e) {
+        config = old;
+        MessageBoxW(mainWin, wide(e.what()).c_str(), L"Sign out failed", MB_ICONERROR);
+        break;
+      }
+      ++account;
+      authenticated = false;
+      if (active) {
+        active->stop();
+        active.reset();
+      }
+      sessions.clear();
+      visible.clear();
+      commands.clear();
+      results.clear();
+      skills = J::array();
+      renameId.clear();
+      put(Search, L"");
+      put(Query, L"");
+      put(Draft, L"");
+      populate();
+      history.clear();
+      if (vt) {
+        vterm_free(vt);
+        vt = nullptr;
+        screen = nullptr;
+      }
+      status("");
+    }
     login();
     break;
   case Submit:
@@ -610,7 +649,7 @@ void initialize() {
   button(FontPicker, L"Choose font");
   button(ResetFont, L"Use theme font");
   add(Preview, L"STATIC", L"", SS_OWNERDRAW);
-  add(Description, L"STATIC", L"");
+  add(Description, L"STATIC", L"", SS_CENTER);
   term = add(999, L"CloudCodexTerminal", L"");
   applyTheme();
 }
@@ -629,7 +668,10 @@ bool shortcut(MSG &m) {
       return true;
     }
     if (k == VK_RETURN) {
-      action(mode == Mode::SignIn ? Submit : Apply);
+      if (mode == Mode::Picker && GetFocus() == ctl(Login))
+        action(Login);
+      else
+        action(mode == Mode::SignIn ? Submit : Apply);
       return true;
     }
     if (k == VK_TAB) {
@@ -658,7 +700,8 @@ bool shortcut(MSG &m) {
     refresh();
     break;
   case VK_F6:
-    login();
+    picker();
+    SetFocus(ctl(Login));
     break;
   case VK_F7:
     put(PanelTitle, L"Local draft    /    Enter pastes without submitting");
@@ -735,7 +778,7 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
       if (mode == Mode::Shell) {
         if (config.value("show_sessions", true))
           imageDraw(dc, side.get(), {0, 48, 285, H});
-        imageDraw(dc, bar.get(), {190, 2, W - 580, 44});
+        imageDraw(dc, bar.get(), {190, 2, W - 485, 44});
         fill(dc, {0, 46, W, 48}, accent);
       }
       EndPaint(w, &ps);
@@ -750,8 +793,12 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
         if (preview) {
           double ratio = min(double(r.right) / preview->GetWidth(),
                              double(r.bottom) / preview->GetHeight());
-          r.right = LONG(preview->GetWidth() * ratio);
-          r.bottom = LONG(preview->GetHeight() * ratio);
+          LONG width = LONG(preview->GetWidth() * ratio);
+          LONG height = LONG(preview->GetHeight() * ratio);
+          r.left = (r.right - width) / 2;
+          r.top = (r.bottom - height) / 2;
+          r.right = r.left + width;
+          r.bottom = r.top + height;
           imageDraw(dc, preview.get(), r);
         }
         return TRUE;

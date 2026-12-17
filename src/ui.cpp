@@ -1,3 +1,4 @@
+#include "protocol.hpp"
 #include "ui.hpp"
 #include "commands.hpp"
 #include "shortcuts.hpp"
@@ -90,7 +91,45 @@ void help() {
   gtk_dialog_run(GTK_DIALOG(d));
   gtk_widget_destroy(d);
 }
-static void settings(bool picker) {
+static void accountAction() {
+  if (str(config, "auth_token").empty()) {
+    if (login()) {
+      openTerminal(project(), "", "bash");
+      refresh();
+      loadSkills();
+    }
+    return;
+  }
+  auto confirm = gtk_message_dialog_new(GTK_WINDOW(win), GTK_DIALOG_MODAL,
+      GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE,
+      "Disconnect this client and clear the saved login?");
+  gtk_window_set_title(GTK_WINDOW(confirm), "Sign out");
+  gtk_dialog_add_buttons(GTK_DIALOG(confirm), "Cancel", GTK_RESPONSE_CANCEL,
+                         "Sign out", GTK_RESPONSE_ACCEPT, nullptr);
+  gtk_dialog_set_default_response(GTK_DIALOG(confirm), GTK_RESPONSE_CANCEL);
+  auto response = gtk_dialog_run(GTK_DIALOG(confirm));
+  gtk_widget_destroy(confirm);
+  if (response != GTK_RESPONSE_ACCEPT)
+    return;
+  auto old = config;
+  config = cloudcli::signedOutConfig(old);
+  try {
+    save();
+  } catch (const exception &e) {
+    config = old;
+    status(string("Sign out failed: ") + e.what());
+    return;
+  }
+  ++account;
+  // A fresh login process drops the old terminal, session list and callbacks.
+  unsetenv("CLOUDCODEX_REATTACH");
+  unsetenv("CLOUDCODEX_REATTACH_PROJECT");
+  gtk_widget_destroy(termWidget);
+  execl("/proc/self/exe", "cloudcodex", "--login", nullptr);
+  gtk_main_quit();
+}
+
+static void settings(bool picker, bool focusAccount = false) {
   auto d = dialog(picker ? "Choose theme" : "Settings", 890, 560);
   auto b = gtk_dialog_get_content_area(GTK_DIALOG(d));
   auto current = label(""), font = gtk_font_button_new(),
@@ -106,33 +145,53 @@ static void settings(bool picker) {
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(reset),
                                !config.contains("font"));
   gtk_font_button_set_use_font(GTK_FONT_BUTTON(font), true);
-  pack(b, current);
+  auto top = box();
+  pack(b, top);
+  pack(top, current, true);
+  GtkWidget *accountButton = nullptr;
+  if (!picker)
+    accountButton = button(top, str(config, "auth_token").empty() ? "Sign in" : "Sign out",
+                           [d] { gtk_dialog_response(GTK_DIALOG(d), GTK_RESPONSE_APPLY); });
   GtkWidget *active = nullptr;
   auto choices = box(true, 4);
   auto gallery = box(false, 14), scrollPane = scroll(choices);
   gtk_widget_set_size_request(scrollPane, 232, -1);
   pack(b, gallery, true);
   pack(gallery, scrollPane);
-  auto preview = box(true, 10), caption = label(""), image = gtk_image_new();
-  gtk_widget_set_valign(preview, GTK_ALIGN_CENTER);
+  auto preview = box(true, 10), caption = label(""), image = gtk_drawing_area_new();
+  gtk_label_set_xalign(GTK_LABEL(caption), 0.5);
+  gtk_label_set_ellipsize(GTK_LABEL(caption), PANGO_ELLIPSIZE_END);
   pack(gallery, preview, true);
   pack(preview, caption);
-  pack(preview, image);
-  map<string, shared_ptr<GdkPixbuf>> cache;
-  auto display = [&](string name) {
-    gtk_label_set_text(
-        GTK_LABEL(caption),
+  pack(preview, image, true);
+  // Draw at the allocation size without forcing a minimum window size.
+  g_signal_connect(image, "draw", G_CALLBACK(+[](GtkWidget *w, cairo_t *cr,
+                                                  gpointer) -> gboolean {
+    auto pix = static_cast<GdkPixbuf *>(g_object_get_data(G_OBJECT(w), "preview"));
+    if (!pix)
+      return false;
+    double width = gtk_widget_get_allocated_width(w);
+    double height = gtk_widget_get_allocated_height(w);
+    double pw = gdk_pixbuf_get_width(pix);
+    double ph = gdk_pixbuf_get_height(pix);
+    double scale = min(width / pw, height / ph);
+    cairo_translate(cr, (width - pw * scale) / 2, (height - ph * scale) / 2);
+    cairo_scale(cr, scale, scale);
+    gdk_cairo_set_source_pixbuf(cr, pix, 0, 0);
+    cairo_paint(cr);
+    return false;
+  }), nullptr);
+  string shown;
+  auto display = [&](const string &name) {
+    if (shown == name)
+      return;
+    shown = name;
+    gtk_label_set_text(GTK_LABEL(caption),
         (name + "    /    " + str(presets.at(name), "font")).c_str());
-    if (!cache.count(name)) {
-      auto file = homeDir / "themes" / (name + ".png");
-      auto pix = gdk_pixbuf_new_from_file_at_scale(file.c_str(), 580, 310, true,
-                                                   nullptr);
-      cache[name] = shared_ptr<GdkPixbuf>(pix, [](GdkPixbuf *p) {
-        if (p)
-          g_object_unref(p);
-      });
-    }
-    gtk_image_set_from_pixbuf(GTK_IMAGE(image), cache.at(name).get());
+    auto file = homeDir / "themes" / (name + ".png");
+    auto pix = gdk_pixbuf_new_from_file(file.c_str(), nullptr);
+    g_object_set_data_full(G_OBJECT(image), "preview", pix, g_object_unref);
+    gtk_widget_queue_draw(image);
   };
   display(themeName);
   int index = 0;
@@ -170,7 +229,7 @@ static void settings(bool picker) {
   }
   auto row = box();
   pack(row, reset);
-  pack(row, font, true);
+  pack(row, font);
   pack(b, row);
   action(reset, "toggled", [=] {
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(reset)))
@@ -193,20 +252,16 @@ static void settings(bool picker) {
   gtk_widget_show_all(d);
   if (picker)
     gtk_widget_hide(row);
-  if (active)
+  if (focusAccount && accountButton)
+    gtk_widget_grab_focus(accountButton);
+  else if (active)
     gtk_widget_grab_focus(active);
-  gtk_dialog_run(GTK_DIALOG(d));
+  auto response = gtk_dialog_run(GTK_DIALOG(d));
   gtk_widget_destroy(d);
-  if (termWidget)
+  if (response == GTK_RESPONSE_APPLY)
+    accountAction();
+  else if (termWidget)
     gtk_widget_grab_focus(termWidget);
-}
-static void signIn() {
-  if (login()) {
-    gtk_entry_set_text(GTK_ENTRY(searchBox), "");
-    openTerminal(project(), "", "bash");
-    refresh();
-    loadSkills();
-  }
 }
 static GtkWidget *collapsed;
 static void showSessions(bool visible) {
@@ -273,7 +328,7 @@ static gboolean shortcut(GtkWidget *, GdkEventKey *e, gpointer) {
     draft();
     break;
   case GDK_KEY_F6:
-    signIn();
+    settings(false, true);
     break;
   default:
     return false;
@@ -305,7 +360,6 @@ int desktop() {
   button(toolbar, "Bash", [] { openTerminal(project(), "", "bash"); });
   button(toolbar, "Commands & Skills", help);
   button(toolbar, "Settings", [] { settings(false); });
-  button(toolbar, "Sign in", signIn);
   combo = gtk_combo_box_text_new();
   g_object_ref_sink(combo);
   auto panes = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
