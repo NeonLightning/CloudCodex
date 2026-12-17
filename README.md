@@ -6,7 +6,7 @@ CloudCodex is a desktop terminal for CloudCLI. Browse saved sessions, open Codex
 
 ## Download
 
-Choose one package from the [latest release](https://github.com/NeonLightning/CloudCodex/releases/latest). All three include 20 themes, preview images, and fonts.
+Choose one package from the [latest release](https://github.com/NeonLightning/CloudCodex/releases/latest). All three include [20 themes](themes/README.md), preview images, and fonts.
 
 | Platform | Package | When to choose it |
 | --- | --- | --- |
