@@ -27,7 +27,18 @@ The Linux packages were tested on CachyOS. Both need a compatible glibc, GNU tar
 
 **Before reopening a session**, let any running task finish. Reopening the saved conversation starts a fresh Codex process and can interrupt work in the previous one.
 
-![CloudCodex theme preview with a sample project and a terminal running tests](themes/Cereal%20Killer.png)
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Cereal Killer</strong><br>
+      <a href="themes/Cereal%20Killer.png"><img src="themes/Cereal%20Killer.png" width="675" alt="Cereal Killer theme preview"></a>
+    </td>
+    <td width="50%" align="center">
+      <strong>Terminal 80</strong><br>
+      <a href="themes/Terminal%2080.png"><img src="themes/Terminal%2080.png" width="675" alt="Terminal 80 theme preview"></a>
+    </td>
+  </tr>
+</table>
 
 ## Everyday controls
 

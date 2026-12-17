@@ -6,48 +6,117 @@ Press **F4** in CloudCodex to switch themes. Open **Settings** to change the fon
 
 ## Terminal colors
 
-| Green | Amber |
-| :---: | :---: |
-| [![Green theme preview](themes/Green.png)](themes/Green.png) | [![Amber theme preview](themes/Amber.png)](themes/Amber.png) |
-
-| Blue | Light |
-| :---: | :---: |
-| [![Blue theme preview](themes/Blue.png)](themes/Blue.png) | [![Light theme preview](themes/Light.png)](themes/Light.png) |
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Green</strong><br>
+      <a href="themes/Green.png"><img src="themes/Green.png" width="675" alt="Green theme preview"></a>
+    </td>
+    <td width="50%" align="center">
+      <strong>Amber</strong><br>
+      <a href="themes/Amber.png"><img src="themes/Amber.png" width="675" alt="Amber theme preview"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Blue</strong><br>
+      <a href="themes/Blue.png"><img src="themes/Blue.png" width="675" alt="Blue theme preview"></a>
+    </td>
+    <td width="50%" align="center">
+      <strong>Light</strong><br>
+      <a href="themes/Light.png"><img src="themes/Light.png" width="675" alt="Light theme preview"></a>
+    </td>
+  </tr>
+</table>
 
 ## Hackers
 
-| Acid Burn | Crash Override |
-| :---: | :---: |
-| [![Acid Burn theme preview](themes/Acid%20Burn.png)](themes/Acid%20Burn.png) | [![Crash Override theme preview](themes/Crash%20Override.png)](themes/Crash%20Override.png) |
-
-| Cereal Killer | Joey |
-| :---: | :---: |
-| [![Cereal Killer theme preview](themes/Cereal%20Killer.png)](themes/Cereal%20Killer.png) | [![Joey theme preview](themes/Joey.png)](themes/Joey.png) |
-
-| Lord Nikon | Phantom Phreak |
-| :---: | :---: |
-| [![Lord Nikon theme preview](themes/Lord%20Nikon.png)](themes/Lord%20Nikon.png) | [![Phantom Phreak theme preview](themes/Phantom%20Phreak.png)](themes/Phantom%20Phreak.png) |
-
-| Blade | Razor |
-| :---: | :---: |
-| [![Blade theme preview](themes/Blade.png)](themes/Blade.png) | [![Razor theme preview](themes/Razor.png)](themes/Razor.png) |
-
-| The Plague | Da Vinci Virus |
-| :---: | :---: |
-| [![The Plague theme preview](themes/The%20Plague.png)](themes/The%20Plague.png) | [![Da Vinci Virus theme preview](themes/Da%20Vinci%20Virus.png)](themes/Da%20Vinci%20Virus.png) |
-
-| Gibson | Gibson Grid |
-| :---: | :---: |
-| [![Gibson theme preview](themes/Gibson.png)](themes/Gibson.png) | [![Gibson Grid theme preview](themes/Gibson%20Grid.png)](themes/Gibson%20Grid.png) |
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Acid Burn</strong><br>
+      <a href="themes/Acid%20Burn.png"><img src="themes/Acid%20Burn.png" width="675" alt="Acid Burn theme preview"></a>
+    </td>
+    <td width="50%" align="center">
+      <strong>Crash Override</strong><br>
+      <a href="themes/Crash%20Override.png"><img src="themes/Crash%20Override.png" width="675" alt="Crash Override theme preview"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Cereal Killer</strong><br>
+      <a href="themes/Cereal%20Killer.png"><img src="themes/Cereal%20Killer.png" width="675" alt="Cereal Killer theme preview"></a>
+    </td>
+    <td width="50%" align="center">
+      <strong>Joey</strong><br>
+      <a href="themes/Joey.png"><img src="themes/Joey.png" width="675" alt="Joey theme preview"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Lord Nikon</strong><br>
+      <a href="themes/Lord%20Nikon.png"><img src="themes/Lord%20Nikon.png" width="675" alt="Lord Nikon theme preview"></a>
+    </td>
+    <td width="50%" align="center">
+      <strong>Phantom Phreak</strong><br>
+      <a href="themes/Phantom%20Phreak.png"><img src="themes/Phantom%20Phreak.png" width="675" alt="Phantom Phreak theme preview"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Blade</strong><br>
+      <a href="themes/Blade.png"><img src="themes/Blade.png" width="675" alt="Blade theme preview"></a>
+    </td>
+    <td width="50%" align="center">
+      <strong>Razor</strong><br>
+      <a href="themes/Razor.png"><img src="themes/Razor.png" width="675" alt="Razor theme preview"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>The Plague</strong><br>
+      <a href="themes/The%20Plague.png"><img src="themes/The%20Plague.png" width="675" alt="The Plague theme preview"></a>
+    </td>
+    <td width="50%" align="center">
+      <strong>Da Vinci Virus</strong><br>
+      <a href="themes/Da%20Vinci%20Virus.png"><img src="themes/Da%20Vinci%20Virus.png" width="675" alt="Da Vinci Virus theme preview"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Gibson</strong><br>
+      <a href="themes/Gibson.png"><img src="themes/Gibson.png" width="675" alt="Gibson theme preview"></a>
+    </td>
+    <td width="50%" align="center">
+      <strong>Gibson Grid</strong><br>
+      <a href="themes/Gibson%20Grid.png"><img src="themes/Gibson%20Grid.png" width="675" alt="Gibson Grid theme preview"></a>
+    </td>
+  </tr>
+</table>
 
 ## City and retro
 
-| Night City | Cyberpunk 2077 |
-| :---: | :---: |
-| [![Night City theme preview](themes/Night%20City.png)](themes/Night%20City.png) | [![Cyberpunk 2077 theme preview](themes/Cyberpunk%202077.png)](themes/Cyberpunk%202077.png) |
-
-| Manhattan | Terminal 80 |
-| :---: | :---: |
-| [![Manhattan theme preview](themes/Manhattan.png)](themes/Manhattan.png) | [![Terminal 80 theme preview](themes/Terminal%2080.png)](themes/Terminal%2080.png) |
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Night City</strong><br>
+      <a href="themes/Night%20City.png"><img src="themes/Night%20City.png" width="675" alt="Night City theme preview"></a>
+    </td>
+    <td width="50%" align="center">
+      <strong>Cyberpunk 2077</strong><br>
+      <a href="themes/Cyberpunk%202077.png"><img src="themes/Cyberpunk%202077.png" width="675" alt="Cyberpunk 2077 theme preview"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Manhattan</strong><br>
+      <a href="themes/Manhattan.png"><img src="themes/Manhattan.png" width="675" alt="Manhattan theme preview"></a>
+    </td>
+    <td width="50%" align="center">
+      <strong>Terminal 80</strong><br>
+      <a href="themes/Terminal%2080.png"><img src="themes/Terminal%2080.png" width="675" alt="Terminal 80 theme preview"></a>
+    </td>
+  </tr>
+</table>
 
 [Back to CloudCodex](README.md)
