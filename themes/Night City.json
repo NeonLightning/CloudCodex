@@ -1,0 +1,32 @@
+{
+  "background": "#100e0b",
+  "foreground": "#ebd7b6",
+  "panel": "#2e2119",
+  "accent": "#fbb050",
+  "secondary": "#ee7255",
+  "muted": "#83c7bd",
+  "rule": "#44635d",
+  "font": "Courier Prime 13",
+  "cursor": "BLOCK",
+  "palette": [
+    "100e0b",
+    "f08776",
+    "88d6a6",
+    "f7c77d",
+    "80b5d9",
+    "ed9aad",
+    "6ccebc",
+    "ebd7b6",
+    "70988e",
+    "ffab95",
+    "9afbd7",
+    "fbb050",
+    "a1cfea",
+    "ee7255",
+    "83c7bd",
+    "edfff7"
+  ],
+  "css": "\n    window, dialog, notebook, notebook header, notebook stack, menu, menuitem, list, list row, viewport {\n        background: #100e0b; color: #ebd7b6; font-family: \"sans-serif\", monospace;\n    }\n    #sidebar, #sidebar list, #sidebar row, #bar, #status {background: #2e2119;}\n    #bar {border-bottom: 2px solid #ee7255; padding: 7px 12px;}\n    #status {color: #83c7bd; border-top: 1px solid #44635d; padding: 5px 10px;}\n    label {color: inherit;}\n    .app-title {color: #fbb050; font-size: 18px; font-weight: bold; letter-spacing: 1px;}\n    button, entry, combobox button {\n        color: #fbb050; background: #100e0b; border: 1px solid #44635d;\n        border-radius: 0px; box-shadow: none; text-shadow: none; padding: 4px 10px;\n    }\n    entry {color: #ebd7b6; caret-color: #fbb050;}\n    entry image, entry placeholder, .dim-label {color: #83c7bd; opacity: 1;}\n    entry:focus, button:focus {border-color: #fbb050;}\n    #sidebar row {border-bottom: 1px solid #44635d; border-left: 3px solid transparent;}\n    #sidebar row:hover, list row:hover {background: #100e0b; border-left-color: #ee7255; color: #fbb050;}\n    #sidebar row:selected, list row:selected, button:hover, menuitem:hover, #new {\n        background: #fbb050; color: #100e0b; border-color: #fbb050;\n    }\n    #sidebar row:selected label, list row:selected label {color: #100e0b;}\n    menuitem:hover .dim-label {color: #100e0b;}\n    paned separator {background: #44635d; min-width: 2px;}\n    scrollbar slider {background: #44635d;}\n    \n    #bar {background: linear-gradient(#713b1d,#34231a 18%,#1c1916 80%,#653017); border-bottom: 2px solid #9e5328; padding: 4px 10px;}\n    #sidebar, #sidebar list, #sidebar viewport, #terminal-frame {background: transparent;}\n    #sidebar row {background: rgba(21,17,14,.86); margin: 3px 6px; border-left: 4px double #dc782f; border-bottom: 1px solid #2a1510;}\n    #sidebar row label {color: #f5e0bf; text-shadow: 1px 1px #000; font-family: monospace;}\n    #sidebar row .dim-label {color: #abcec1;}\n    #sidebar row:hover {background: #42352d;}\n    #sidebar row:selected {background: rgba(105,40,13,.94); border-left: 5px solid #ffbc58;}\n    #sidebar row:selected label {color: #ffe192;}\n    #sidebar > box label {background: #2f1c12; color: #ffd59a; font-weight: bold;}\n    #bar button, #sidebar button, #sidebar entry {border: 2px outset #8c5a39; background: #221c17; color: #ffc57d; font-family: monospace;}\n    #bar button:hover, #sidebar button:hover {background: #64412c;}\n    #bar #new {background: #ef9a39; color: #180e06;}\n    #terminal-frame {padding: 6px 12px;}\n    #status {background: #211911; color: #f0b774; border-top: 2px dashed #9d633d;}\n    .app-title {font-family: \"DejaVu Sans Mono\"; font-weight: 900; letter-spacing: 2px; color: #ffc066; text-shadow: 2px 1px #8a2717;}\n    \n    #sessions-scroll, #sessions-scroll undershoot, #sessions-scroll overshoot,\n    #sessions-scroll junction, #sessions-scroll scrollbar, #sessions-scroll scrollbar * {\n        background: transparent; border: none; box-shadow: none;\n        transition: none; padding: 0; margin: 0;\n    }\n    #sessions-scroll scrollbar {min-width: 10px; opacity: 0;}\n    #sessions-scroll scrollbar:hover, #sessions-scroll scrollbar.moving,\n    #sessions-scroll scrollbar:active {opacity: 1;}\n    #sessions-scroll scrollbar slider {\n        background: #44635d; min-width: 8px; min-height: 32px; border-radius: 0;\n    }\n    #sessions-scroll scrollbar slider:hover, #sessions-scroll scrollbar slider:active {\n        background: #83c7bd;\n    }\n    ",
+  "ui_font": "Quantico",
+  "ui_size": 15
+}

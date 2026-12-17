@@ -1,0 +1,371 @@
+#include "ui.hpp"
+#include "commands.hpp"
+#include "shortcuts.hpp"
+void bindSessions();
+static J skills = J::array();
+void loadSkills() {
+  skills = J::array();
+  get("/api/providers/codex/skills?workspacePath=" + escape(project()),
+      [](J d) { skills = d.at("skills"); });
+}
+static GtkWidget *dialog(const char *title, int width, int height) {
+  auto d = gtk_dialog_new_with_buttons(title, GTK_WINDOW(win), GTK_DIALOG_MODAL,
+                                       "Close", GTK_RESPONSE_CLOSE, nullptr);
+  gtk_window_set_default_size(GTK_WINDOW(d), width, height);
+  gtk_container_set_border_width(GTK_CONTAINER(d), 12);
+  gtk_box_set_spacing(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(d))), 10);
+  return d;
+}
+static void showShortcuts() {
+  auto d = dialog("Keyboard shortcuts", 540, 530);
+  auto grid = gtk_grid_new();
+  gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
+  gtk_grid_set_column_spacing(GTK_GRID(grid), 24);
+  gtk_container_set_border_width(GTK_CONTAINER(grid), 10);
+  int i = 0;
+  for (auto [key, desc] : cloudcli::shortcuts) {
+    auto keyLabel = label("");
+    g_autofree auto markup = g_markup_printf_escaped("<b>%s</b>", key);
+    gtk_label_set_markup(GTK_LABEL(keyLabel), markup);
+    gtk_grid_attach(GTK_GRID(grid), keyLabel, 0, i, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), label(desc), 1, i++, 1, 1);
+  }
+  pack(gtk_dialog_get_content_area(GTK_DIALOG(d)), scroll(grid), true);
+  gtk_widget_show_all(d);
+  gtk_dialog_run(GTK_DIALOG(d));
+  gtk_widget_destroy(d);
+  if (termWidget)
+    gtk_widget_grab_focus(termWidget);
+}
+void help() {
+  auto d = dialog("Commands & Skills", 720, 540);
+  auto tabs = gtk_notebook_new();
+  pack(gtk_dialog_get_content_area(GTK_DIALOG(d)), tabs, true);
+  for (bool skill : {false, true}) {
+    auto b = box(true), query = gtk_search_entry_new(),
+         list = gtk_list_box_new();
+    gtk_notebook_append_page(GTK_NOTEBOOK(tabs), b,
+                             label(skill ? "Skills" : "Commands"));
+    pack(b, query);
+    pack(b, scroll(list), true);
+    auto items = skill ? skills : J::parse(suggestions);
+    for (auto &i : items) {
+      string cmd = skill ? "$" + str(i, "name") : i.at(0).get<string>();
+      string desc = skill ? str(i, "description") : i.at(1).get<string>();
+      auto row = gtk_list_box_row_new(), line = box(true, 2);
+      gtk_container_set_border_width(GTK_CONTAINER(line), 6);
+      pack(line, label(cmd));
+      auto summary = label(desc);
+      gtk_label_set_line_wrap(GTK_LABEL(summary), true);
+      styleClass(summary, "dim-label");
+      pack(line, summary);
+      gtk_container_add(GTK_CONTAINER(row), line);
+      gtk_container_add(GTK_CONTAINER(list), row);
+      gtk_widget_set_name(row, cmd.c_str());
+      g_object_set_data_full(G_OBJECT(row), "search",
+                             g_strdup(lower(cmd + " " + desc).c_str()), g_free);
+    }
+    gtk_list_box_set_filter_func(
+        GTK_LIST_BOX(list),
+        [](GtkListBoxRow *r, gpointer q) -> gboolean {
+          return string((char *)g_object_get_data(G_OBJECT(r), "search"))
+                     .find(lower(text(GTK_WIDGET(q)))) != string::npos;
+        },
+        query, nullptr);
+    action(query, "search-changed",
+           [list] { gtk_list_box_invalidate_filter(GTK_LIST_BOX(list)); });
+    g_signal_connect(
+        list, "row-activated",
+        G_CALLBACK(+[](GtkListBox *, GtkListBoxRow *r, gpointer dlg) {
+          string cmd = gtk_widget_get_name(GTK_WIDGET(r));
+          if (!terminal || !cmd.starts_with("/") && !cmd.starts_with("$"))
+            return;
+          cmd = cmd.substr(0, cmd.find(' ')) + " ";
+          vte_terminal_feed_child(terminal, cmd.c_str(), -1);
+          gtk_dialog_response(GTK_DIALOG(dlg), GTK_RESPONSE_CLOSE);
+        }),
+        d);
+  }
+  gtk_widget_show_all(d);
+  gtk_dialog_run(GTK_DIALOG(d));
+  gtk_widget_destroy(d);
+}
+static void settings(bool picker) {
+  auto d = dialog(picker ? "Choose theme" : "Settings", 890, 560);
+  auto b = gtk_dialog_get_content_area(GTK_DIALOG(d));
+  auto current = label(""), font = gtk_font_button_new(),
+       reset = gtk_check_button_new_with_label("Use theme font");
+  auto update = [=] {
+    gtk_label_set_text(GTK_LABEL(current),
+                       ("Theme   /   " + themeName).c_str());
+    gtk_font_chooser_set_font(
+        GTK_FONT_CHOOSER(font),
+        str(config, "font", str(theme, "font", "Monospace 11")).c_str());
+    gtk_widget_set_sensitive(font, config.contains("font"));
+  };
+  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(reset),
+                               !config.contains("font"));
+  gtk_font_button_set_use_font(GTK_FONT_BUTTON(font), true);
+  pack(b, current);
+  GtkWidget *active = nullptr;
+  auto choices = box(true, 4);
+  auto gallery = box(false, 14), scrollPane = scroll(choices);
+  gtk_widget_set_size_request(scrollPane, 232, -1);
+  pack(b, gallery, true);
+  pack(gallery, scrollPane);
+  auto preview = box(true, 10), caption = label(""), image = gtk_image_new();
+  gtk_widget_set_valign(preview, GTK_ALIGN_CENTER);
+  pack(gallery, preview, true);
+  pack(preview, caption);
+  pack(preview, image);
+  map<string, shared_ptr<GdkPixbuf>> cache;
+  auto display = [&](string name) {
+    gtk_label_set_text(
+        GTK_LABEL(caption),
+        (name + "    /    " + str(presets.at(name), "font")).c_str());
+    if (!cache.count(name)) {
+      auto file = homeDir / "themes" / (name + ".png");
+      auto pix = gdk_pixbuf_new_from_file_at_scale(file.c_str(), 580, 310, true,
+                                                   nullptr);
+      cache[name] = shared_ptr<GdkPixbuf>(pix, [](GdkPixbuf *p) {
+        if (p)
+          g_object_unref(p);
+      });
+    }
+    gtk_image_set_from_pixbuf(GTK_IMAGE(image), cache.at(name).get());
+  };
+  display(themeName);
+  int index = 0;
+  for (auto &[name, t] : presets) {
+    auto w = gtk_button_new(), line = box();
+    gtk_container_add(GTK_CONTAINER(w), line);
+    pack(choices, w);
+    if (name == themeName)
+      active = w;
+    auto sample = label("");
+    auto markup = "<span foreground='" + str(t, "accent") + "'>██</span>";
+    gtk_label_set_markup(GTK_LABEL(sample), markup.c_str());
+    gtk_widget_add_events(w, GDK_ENTER_NOTIFY_MASK);
+    for (auto event : {"enter-notify-event", "focus-in-event"}) {
+      auto updatePreview = new Action([&, name] { display(name); });
+      g_signal_connect_data(
+          w, event,
+          G_CALLBACK(+[](GtkWidget *, GdkEvent *, gpointer p) -> gboolean {
+            (*static_cast<Action *>(p))();
+            return false;
+          }),
+          updatePreview,
+          [](gpointer p, GClosure *) { delete static_cast<Action *>(p); },
+          G_CONNECT_DEFAULT);
+    }
+    pack(line, sample);
+    pack(line, label(name));
+    action(w, "clicked", [=] {
+      gtk_combo_box_set_active(GTK_COMBO_BOX(combo), index);
+      update();
+      if (picker)
+        gtk_dialog_response(GTK_DIALOG(d), GTK_RESPONSE_CLOSE);
+    });
+    index++;
+  }
+  auto row = box();
+  pack(row, reset);
+  pack(row, font, true);
+  pack(b, row);
+  action(reset, "toggled", [=] {
+    if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(reset)))
+      config.erase("font");
+    else
+      config["font"] = str(theme, "font", "Monospace 11");
+    update();
+    applyTheme();
+    savePreferences();
+  });
+  action(font, "font-set", [=] {
+    g_autofree auto f = gtk_font_chooser_get_font(GTK_FONT_CHOOSER(font));
+    if (f) {
+      config["font"] = f;
+      applyTheme();
+      savePreferences();
+    }
+  });
+  update();
+  gtk_widget_show_all(d);
+  if (picker)
+    gtk_widget_hide(row);
+  if (active)
+    gtk_widget_grab_focus(active);
+  gtk_dialog_run(GTK_DIALOG(d));
+  gtk_widget_destroy(d);
+  if (termWidget)
+    gtk_widget_grab_focus(termWidget);
+}
+static void signIn() {
+  if (login()) {
+    gtk_entry_set_text(GTK_ENTRY(searchBox), "");
+    openTerminal(project(), "", "bash");
+    refresh();
+    loadSkills();
+  }
+}
+static GtkWidget *collapsed;
+static void showSessions(bool visible) {
+  gtk_widget_set_visible(sidebar, visible);
+  gtk_widget_set_visible(collapsed, !visible);
+  if (termWidget)
+    gtk_widget_grab_focus(termWidget);
+  if (config.value("show_sessions", true) != visible) {
+    config["show_sessions"] = visible;
+    try {
+      savePreferences();
+    } catch (const exception &e) {
+      status(e.what());
+    }
+  }
+}
+static void draft() {
+  if (!terminal)
+    return;
+  auto d = gtk_dialog_new_with_buttons(
+      "Local draft", GTK_WINDOW(win), GTK_DIALOG_MODAL, "Cancel",
+      GTK_RESPONSE_CANCEL, "Paste into terminal", GTK_RESPONSE_OK, nullptr);
+  gtk_container_set_border_width(GTK_CONTAINER(d), 14);
+  auto b = gtk_dialog_get_content_area(GTK_DIALOG(d));
+  gtk_box_set_spacing(GTK_BOX(b), 10);
+  pack(b, label("Type locally. Press Enter to paste, then Enter in the shell "
+                "to submit."));
+  auto entry = gtk_entry_new();
+  gtk_entry_set_width_chars(GTK_ENTRY(entry), 68);
+  gtk_entry_set_activates_default(GTK_ENTRY(entry), true);
+  g_object_set(entry, "truncate-multiline", TRUE, nullptr);
+  pack(b, entry);
+  gtk_dialog_set_default_response(GTK_DIALOG(d), GTK_RESPONSE_OK);
+  gtk_widget_show_all(d);
+  gtk_widget_grab_focus(entry);
+  if (gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_OK) {
+    auto value = text(entry);
+    if (value.find_first_of("\r\n") == string::npos)
+      vte_terminal_paste_text(terminal, value.c_str());
+  }
+  gtk_widget_destroy(d);
+  gtk_widget_grab_focus(termWidget);
+}
+static gboolean shortcut(GtkWidget *, GdkEventKey *e, gpointer) {
+  switch (e->keyval) {
+  case GDK_KEY_F1:
+    help();
+    break;
+  case GDK_KEY_F2:
+    showSessions(true);
+    gtk_widget_grab_focus(searchBox);
+    break;
+  case GDK_KEY_F3:
+    if (termWidget)
+      gtk_widget_grab_focus(termWidget);
+    break;
+  case GDK_KEY_F4:
+    settings(true);
+    break;
+  case GDK_KEY_F5:
+    refresh();
+    break;
+  case GDK_KEY_F7:
+    draft();
+    break;
+  case GDK_KEY_F6:
+    signIn();
+    break;
+  default:
+    return false;
+  }
+  return true;
+}
+int desktop() {
+  win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+  gtk_window_set_title(GTK_WINDOW(win), "CloudCodex");
+  gtk_window_set_default_size(GTK_WINDOW(win), 1350, 820);
+  action(win, "destroy", [] { gtk_main_quit(); });
+  g_signal_connect(win, "key-press-event", G_CALLBACK(shortcut), nullptr);
+  auto root = box(true, 0);
+  gtk_container_add(GTK_CONTAINER(win), root);
+  toolbar = box();
+  css(toolbar, "bar");
+  pack(root, toolbar);
+  auto keys = button(toolbar, "?", showShortcuts);
+  css(keys, "shortcut-help");
+  gtk_widget_set_valign(keys, GTK_ALIGN_CENTER);
+  gtk_widget_set_tooltip_text(keys, "Keyboard shortcuts");
+  atk_object_set_name(gtk_widget_get_accessible(keys), "Keyboard shortcuts");
+  brand = label("CLOUDCODEX");
+  styleClass(brand, "app-title");
+  pack(toolbar, brand);
+  motif = gtk_drawing_area_new();
+  pack(toolbar, motif, true);
+  css(button(toolbar, "New Codex", [] { openTerminal(project()); }), "new");
+  button(toolbar, "Bash", [] { openTerminal(project(), "", "bash"); });
+  button(toolbar, "Commands & Skills", help);
+  button(toolbar, "Settings", [] { settings(false); });
+  button(toolbar, "Sign in", signIn);
+  combo = gtk_combo_box_text_new();
+  g_object_ref_sink(combo);
+  auto panes = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+  gtk_paned_set_wide_handle(GTK_PANED(panes), true);
+  auto body = box(false, 0);
+  pack(root, body, true);
+  collapsed = button(body, "▶", [] { showSessions(true); });
+  css(collapsed, "reveal-sessions");
+  gtk_widget_set_valign(collapsed, GTK_ALIGN_CENTER);
+  gtk_widget_set_tooltip_text(collapsed, "Show sessions (F2)");
+  atk_object_set_name(gtk_widget_get_accessible(collapsed), "Show sessions");
+  pack(body, panes, true);
+  sidebar = box(true, 8);
+  css(sidebar, "sidebar");
+  gtk_container_set_border_width(GTK_CONTAINER(sidebar), 10);
+  gtk_paned_pack1(GTK_PANED(panes), sidebar, false, false);
+  gtk_paned_set_position(GTK_PANED(panes), 320);
+  auto heading = box();
+  pack(sidebar, heading);
+  pack(heading, label("Sessions"), true);
+  button(heading, "Refresh", refresh);
+  gtk_widget_set_tooltip_text(
+      button(heading, "Hide", [] { showSessions(false); }), "Hide sessions");
+  searchBox = gtk_search_entry_new();
+  pack(sidebar, searchBox);
+  listing = gtk_list_box_new();
+  bindSessions();
+  auto sw = scroll(listing);
+  css(sw, "sessions-scroll");
+  pack(sidebar, sw, true);
+  auto deck = box(true, 0);
+  css(deck, "deck");
+  gtk_paned_pack2(GTK_PANED(panes), deck, true, false);
+  frameBox = box(true, 0);
+  css(frameBox, "terminal-frame");
+  pack(deck, frameBox, true);
+  statusLabel = label("");
+  auto footer = box(false, 10);
+  css(footer, "status");
+  activityLabel = label("");
+  gtk_label_set_width_chars(GTK_LABEL(activityLabel), 13);
+  pack(footer, activityLabel);
+  pack(footer, statusLabel, true);
+  gtk_label_set_ellipsize(GTK_LABEL(statusLabel), PANGO_ELLIPSIZE_END);
+  pack(deck, footer);
+  loadThemes();
+  gtk_widget_show_all(win);
+  showSessions(config.value("show_sessions", true));
+  refresh();
+  loadSkills();
+  g_idle_add(
+      [](gpointer) -> gboolean {
+        auto sid = getenv("CLOUDCODEX_REATTACH");
+        auto path = getenv("CLOUDCODEX_REATTACH_PROJECT");
+        openTerminal(sid && path ? path : project(), sid ? sid : "",
+                     sid ? "reattach" : "bash");
+        return false;
+      },
+      nullptr);
+  gtk_main();
+  flushPreferences();
+  return 0;
+}

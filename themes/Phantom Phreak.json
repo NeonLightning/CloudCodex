@@ -1,0 +1,32 @@
+{
+  "background": "#071c25",
+  "foreground": "#a9ffea",
+  "panel": "#102f41",
+  "accent": "#ffbd58",
+  "secondary": "#25797f",
+  "muted": "#75cfdb",
+  "rule": "#456681",
+  "font": "Share Tech Mono 13",
+  "cursor": "UNDERLINE",
+  "palette": [
+    "071c25",
+    "ff7787",
+    "54edba",
+    "f2df98",
+    "699df4",
+    "aea0fe",
+    "55daff",
+    "a9ffea",
+    "7189bb",
+    "ffaeba",
+    "8efeca",
+    "ffbd58",
+    "a4baff",
+    "25797f",
+    "75cfdb",
+    "f4ffff"
+  ],
+  "css": "\n    window, dialog, notebook, notebook header, notebook stack, menu, menuitem, list, list row, viewport {\n        background: #071c25; color: #a9ffea; font-family: \"sans-serif\", monospace;\n    }\n    #sidebar, #sidebar list, #sidebar row, #bar, #status {background: #102f41;}\n    #bar {border-bottom: 2px solid #25797f; padding: 7px 12px;}\n    #status {color: #75cfdb; border-top: 1px solid #456681; padding: 5px 10px;}\n    label {color: inherit;}\n    .app-title {color: #ffbd58; font-size: 18px; font-weight: bold; letter-spacing: 1px;}\n    button, entry, combobox button {\n        color: #ffbd58; background: #071c25; border: 1px solid #456681;\n        border-radius: 0px; box-shadow: none; text-shadow: none; padding: 4px 10px;\n    }\n    entry {color: #a9ffea; caret-color: #ffbd58;}\n    entry image, entry placeholder, .dim-label {color: #75cfdb; opacity: 1;}\n    entry:focus, button:focus {border-color: #ffbd58;}\n    #sidebar row {border-bottom: 1px solid #456681; border-left: 3px solid transparent;}\n    #sidebar row:hover, list row:hover {background: #071c25; border-left-color: #25797f; color: #ffbd58;}\n    #sidebar row:selected, list row:selected, button:hover, menuitem:hover, #new {\n        background: #ffbd58; color: #071c25; border-color: #ffbd58;\n    }\n    #sidebar row:selected label, list row:selected label {color: #071c25;}\n    menuitem:hover .dim-label {color: #071c25;}\n    paned separator {background: #456681; min-width: 2px;}\n    scrollbar slider {background: #456681;}\n    \n    #bar, #sidebar {background: #aabfcb; color: #132e41;}\n    #bar button, #sidebar button {border: 3px outset #6e94aa; background: #16374b; color: #fff9e2; border-radius: 5px;}\n    #bar button:hover, #sidebar button:hover {background: #295a70;}\n    #sidebar row, #status {font-family: \"Liberation Mono\"; border-bottom: 1px dashed #557487;}\n    .app-title {color: #0c2435;}\n    \n    #sessions-scroll, #sessions-scroll undershoot, #sessions-scroll overshoot,\n    #sessions-scroll junction, #sessions-scroll scrollbar, #sessions-scroll scrollbar * {\n        background: transparent; border: none; box-shadow: none;\n        transition: none; padding: 0; margin: 0;\n    }\n    #sessions-scroll scrollbar {min-width: 10px; opacity: 0;}\n    #sessions-scroll scrollbar:hover, #sessions-scroll scrollbar.moving,\n    #sessions-scroll scrollbar:active {opacity: 1;}\n    #sessions-scroll scrollbar slider {\n        background: #456681; min-width: 8px; min-height: 32px; border-radius: 0;\n    }\n    #sessions-scroll scrollbar slider:hover, #sessions-scroll scrollbar slider:active {\n        background: #75cfdb;\n    }\n    ",
+  "ui_font": "Share Tech Mono",
+  "ui_size": 16
+}

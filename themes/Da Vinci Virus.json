@@ -1,0 +1,32 @@
+{
+  "background": "#09071a",
+  "foreground": "#e3e3ff",
+  "panel": "#15102c",
+  "accent": "#b7bcff",
+  "secondary": "#ff857e",
+  "muted": "#d4a8e7",
+  "rule": "#534b99",
+  "font": "Red Hat Mono 11",
+  "cursor": "IBEAM",
+  "palette": [
+    "09071a",
+    "ff7787",
+    "54edba",
+    "f2df98",
+    "699df4",
+    "aea0fe",
+    "55daff",
+    "e3e3ff",
+    "7189bb",
+    "ffaeba",
+    "8efeca",
+    "b7bcff",
+    "a4baff",
+    "ff857e",
+    "d4a8e7",
+    "f4ffff"
+  ],
+  "css": "\n    window, dialog, notebook, notebook header, notebook stack, menu, menuitem, list, list row, viewport {\n        background: #09071a; color: #e3e3ff; font-family: \"sans-serif\", monospace;\n    }\n    #sidebar, #sidebar list, #sidebar row, #bar, #status {background: #15102c;}\n    #bar {border-bottom: 2px solid #ff857e; padding: 7px 12px;}\n    #status {color: #d4a8e7; border-top: 1px solid #534b99; padding: 5px 10px;}\n    label {color: inherit;}\n    .app-title {color: #b7bcff; font-size: 18px; font-weight: bold; letter-spacing: 1px;}\n    button, entry, combobox button {\n        color: #b7bcff; background: #09071a; border: 1px solid #534b99;\n        border-radius: 0px; box-shadow: none; text-shadow: none; padding: 4px 10px;\n    }\n    entry {color: #e3e3ff; caret-color: #b7bcff;}\n    entry image, entry placeholder, .dim-label {color: #d4a8e7; opacity: 1;}\n    entry:focus, button:focus {border-color: #b7bcff;}\n    #sidebar row {border-bottom: 1px solid #534b99; border-left: 3px solid transparent;}\n    #sidebar row:hover, list row:hover {background: #09071a; border-left-color: #ff857e; color: #b7bcff;}\n    #sidebar row:selected, list row:selected, button:hover, menuitem:hover, #new {\n        background: #b7bcff; color: #09071a; border-color: #b7bcff;\n    }\n    #sidebar row:selected label, list row:selected label {color: #09071a;}\n    menuitem:hover .dim-label {color: #09071a;}\n    paned separator {background: #534b99; min-width: 2px;}\n    scrollbar slider {background: #534b99;}\n    \n    #sidebar, #sidebar list, #sidebar viewport, #terminal-frame {background: transparent;}\n    #terminal-frame {padding: 6px 12px;}\n    #sidebar row {background: rgba(12,8,37,.77); margin: 2px 3px; border-bottom: 1px solid #655599; border-left: 2px solid #dc777d;}\n    #sidebar row:hover {background: #332260;}\n    #sidebar row:selected {background: linear-gradient(110deg,#a3b6ff,#ffb8ba);}\n    #bar, #status {background: #100b29; border-color: #7168d3;}\n    #bar button, #sidebar button {border: 1px solid #7575d8; box-shadow: inset 0 0 6px #483c8b;}\n    .app-title {font-family: serif; font-style: italic; color: #d4dfff; text-shadow: 0 0 7px #6366ff;}\n    \n    #sessions-scroll, #sessions-scroll undershoot, #sessions-scroll overshoot,\n    #sessions-scroll junction, #sessions-scroll scrollbar, #sessions-scroll scrollbar * {\n        background: transparent; border: none; box-shadow: none;\n        transition: none; padding: 0; margin: 0;\n    }\n    #sessions-scroll scrollbar {min-width: 10px; opacity: 0;}\n    #sessions-scroll scrollbar:hover, #sessions-scroll scrollbar.moving,\n    #sessions-scroll scrollbar:active {opacity: 1;}\n    #sessions-scroll scrollbar slider {\n        background: #534b99; min-width: 8px; min-height: 32px; border-radius: 0;\n    }\n    #sessions-scroll scrollbar slider:hover, #sessions-scroll scrollbar slider:active {\n        background: #d4a8e7;\n    }\n    ",
+  "ui_font": "Stardos Stencil",
+  "ui_size": 15
+}

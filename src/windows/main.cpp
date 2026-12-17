@@ -1,0 +1,851 @@
+#include "../shortcuts.hpp"
+#include "terminal.hpp"
+enum Id {
+  Hotkeys = 99,
+  Brand = 100,
+  New,
+  Bash,
+  Help,
+  Settings,
+  Login,
+  Refresh,
+  Hide,
+  Reveal,
+  Search,
+  Sessions,
+  Footer,
+  Server,
+  User,
+  Password,
+  Project,
+  Submit,
+  Cancel,
+  Title,
+  Hint,
+  PanelTitle,
+  List,
+  Query,
+  Apply,
+  Close,
+  FontPicker,
+  ResetFont,
+  Draft,
+  Preview,
+  Description
+};
+enum class Mode { Shell, SignIn, Picker, Commands, Compose, Rename };
+Mode mode = Mode::Shell;
+map<int, HWND> widgets;
+vector<HWND> temporary;
+map<wstring, J> themes;
+vector<J> sessions, visible;
+vector<pair<string, string>> commands, results;
+J skills = J::array();
+string renameId;
+unsigned revision = 0;
+bool authenticated = false, busy = false;
+HBRUSH brush;
+unique_ptr<Gdiplus::Bitmap> preview, bar, side;
+int W, H;
+HWND ctl(int id) { return widgets.at(id); }
+wstring text(int id) {
+  auto w = ctl(id);
+  wstring s(GetWindowTextLengthW(w) + 1, 0);
+  GetWindowTextW(w, s.data(), s.size());
+  s.resize(wcslen(s.c_str()));
+  return s;
+}
+void put(int id, wstring s) { SetWindowTextW(ctl(id), s.c_str()); }
+void status(string s) {
+  if (widgets.count(Footer) && s != activityText) {
+    put(Footer, L"  " + wide(s));
+    activityText = s;
+  }
+}
+HWND add(int id, const wchar_t *kind, wstring name, DWORD flags = 0) {
+  auto w = CreateWindowExW(0, kind, name.c_str(), WS_CHILD | flags, 0, 0, 10,
+                           10, mainWin, (HMENU)(INT_PTR)id, nullptr, nullptr);
+  check(w, "Cannot create control");
+  widgets[id] = w;
+  SendMessageW(w, WM_SETFONT, (WPARAM)uiFont, 0);
+  return w;
+}
+void button(int id, wstring s) {
+  add(id, L"BUTTON", s, BS_OWNERDRAW | WS_TABSTOP);
+}
+void edit(int id, int flags = 0) {
+  add(id, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | flags);
+}
+void list(int id) {
+  add(id, L"LISTBOX", L"",
+      WS_TABSTOP | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL);
+}
+void place(int id, int x, int y, int w, int h) {
+  auto win = ctl(id);
+  SetWindowPos(win, nullptr, x, y, w, h,
+               SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+void layout() {
+  if (!term)
+    return;
+  RECT r;
+  GetClientRect(mainWin, &r);
+  W = r.right;
+  H = r.bottom;
+  if (!W || !H)
+    return;
+  for (auto [id, w] : widgets)
+    if (IsWindowVisible(w))
+      ShowWindow(w, SW_HIDE);
+  if (mode == Mode::SignIn) {
+    int x = W / 2 - 215, y = max(12, H / 2 - 225);
+    place(Title, x, y, 430, 38);
+    for (int i = 0; i < 4; i++) {
+      place(300 + i, x, y + 48 + i * 70, 430, 22);
+      place(Server + i, x, y + 71 + i * 70, 430, 31);
+    }
+    place(Hint, x, y + 330, 430, 58);
+    place(Submit, x + 282, y + 392, 148, 35);
+    if (authenticated)
+      place(Cancel, x, y + 392, 112, 35);
+  } else if (mode == Mode::Picker || mode == Mode::Commands) {
+    bool pick = mode == Mode::Picker;
+    int x = 32, y = 60;
+    place(PanelTitle, x, 20, W - 64, 30);
+    if (!pick)
+      place(Query, x, y, W - 64, 34);
+    place(List, x, pick ? y : y + 46, pick ? 240 : W - 64,
+          H - (pick ? 155 : 230));
+    if (pick) {
+      place(Preview, 294, 60, W - 326, H - 228);
+      place(Description, 294, H - 158, W - 326, 32);
+      place(FontPicker, 294, H - 115, 158, 34);
+      place(ResetFont, 465, H - 115, 165, 34);
+    }
+    place(Apply, W - 192, H - 60, 160, 36);
+    place(Close, 32, H - 60, 110, 36);
+  } else if (mode == Mode::Compose || mode == Mode::Rename) {
+    place(PanelTitle, 60, H / 2 - 82, W - 120, 32);
+    place(Draft, 60, H / 2 - 35, W - 120, 38);
+    place(Apply, W - 240, H / 2 + 23, 180, 36);
+    place(Close, 60, H / 2 + 23, 100, 36);
+  } else {
+    bool show = config.value("show_sessions", true);
+    int x = show ? 285 : 22;
+    place(Hotkeys, 10, 11, 26, 26);
+    place(Brand, 39, 10, 148, 30);
+    int right = W - 10;
+    for (auto [id, size] : vector<pair<int, int>>{{Login, 89},
+                                                  {Settings, 100},
+                                                  {Help, 165},
+                                                  {Bash, 72},
+                                                  {New, 109}}) {
+      right -= size;
+      place(id, right, 7, size, 34);
+      right -= 6;
+    }
+    if (show) {
+      place(Refresh, 10, 58, 163, 32);
+      place(Hide, 181, 58, 94, 32);
+      place(Search, 10, 100, 265, 30);
+      place(Sessions, 10, 140, 265, H - 168);
+    } else
+      place(Reveal, 0, H / 2 - 26, 21, 52);
+    place(999, x, 48, W - x, H - 75);
+    place(Footer, x, H - 26, W - x, 26);
+  }
+  RedrawWindow(mainWin, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+}
+void showMode(Mode next, int focus) {
+  mode = next;
+  layout();
+  SetFocus(ctl(focus));
+}
+unique_ptr<Gdiplus::Bitmap> imageFor(wstring name) {
+  auto path = root / L"themes" / (name + L".png");
+  if (!fs::exists(path))
+    return {};
+  auto pic = make_unique<Gdiplus::Bitmap>(path.c_str());
+  return pic->GetLastStatus() == Gdiplus::Ok ? move(pic) : nullptr;
+}
+void imageDraw(HDC dc, Gdiplus::Bitmap *p, RECT r) {
+  if (!p)
+    return;
+  Gdiplus::Graphics g(dc);
+  g.DrawImage(p, (int)r.left, (int)r.top, int(r.right - r.left),
+              int(r.bottom - r.top));
+}
+void applyTheme() {
+  theme = themes.at(themeName);
+  bg = color(field(theme, "background"));
+  fg = color(field(theme, "foreground"));
+  panel = color(field(theme, "panel"));
+  accent = color(field(theme, "accent"));
+  ink = GetRValue(panel) * 3 + GetGValue(panel) * 6 + GetBValue(panel) > 1470
+            ? RGB(22, 23, 26)
+            : fg;
+  if (brush)
+    DeleteObject(brush);
+  brush = CreateSolidBrush(panel);
+  string face = field(config, "font", field(theme, "font", "Consolas 12"));
+  auto n = face.find_last_of(' ');
+  int size = n == string::npos ? 12 : clamp(atoi(face.c_str() + n + 1), 8, 36);
+  face = face.substr(0, n);
+  bool bold = face.ends_with(" Bold");
+  if (bold)
+    face.resize(face.size() - 5);
+  auto dc = GetDC(mainWin);
+  int height = -MulDiv(size, GetDeviceCaps(dc, LOGPIXELSY), 72);
+  auto create = [&](int weight) {
+    return CreateFontW(height, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
+                       CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN,
+                       wide(face).c_str());
+  };
+  if (normalFont)
+    DeleteObject(normalFont);
+  if (boldFont)
+    DeleteObject(boldFont);
+  normalFont = create(bold ? 700 : 400);
+  boldFont = create(700);
+  auto old = SelectObject(dc, normalFont);
+  TEXTMETRICW metrics;
+  GetTextMetricsW(dc, &metrics);
+  cw = max(4, int(metrics.tmAveCharWidth));
+  ch = max(8, int(metrics.tmHeight));
+  SelectObject(dc, old);
+  ReleaseDC(mainWin, dc);
+  auto prev = uiFont;
+  uiFont = CreateFontW(-clamp(theme.value("ui_size", 16), 14, 19), 0, 0, 0, 400,
+                       0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+                       wide(field(theme, "ui_font", "Segoe UI")).c_str());
+  for (auto [id, w] : widgets)
+    SendMessageW(w, WM_SETFONT, (WPARAM)uiFont, FALSE);
+  if (prev)
+    DeleteObject(prev);
+  wallpaper = imageFor(themeName + L".screen");
+  bar = imageFor(themeName + L".bar");
+  side = imageFor(themeName + L".sidebar");
+  applyPalette();
+  resizeTerm();
+  InvalidateRect(mainWin, nullptr, TRUE);
+}
+string title(const J &j) {
+  auto s = field(j, "sessionTitle");
+  return s.empty() ? field(j, "sessionId") : s;
+}
+void populate() {
+  visible.clear();
+  auto q = lower(utf(text(Search)));
+  SendMessageW(ctl(Sessions), LB_RESETCONTENT, 0, 0);
+  for (auto &j : sessions) {
+    auto t = title(j);
+    if (lower(t + " " + field(j, "projectDisplayName")).find(q) == string::npos)
+      continue;
+    visible.push_back(j);
+    auto line = (j.value("pinned", false) ? L"★  " : L"  ") + wide(t);
+    SendMessageW(ctl(Sessions), LB_ADDSTRING, 0, (LPARAM)line.c_str());
+  }
+}
+const string base = "/api/providers/sessions/";
+struct Load {
+  unsigned gen;
+  vector<J> all;
+  J pins;
+  bool done = false;
+  void publish() {
+    if (gen != revision || pins.is_null() || !done)
+      return;
+    sessions.clear();
+    set<string> seen;
+    for (auto j : pins)
+      if (field(j, "provider") == "codex") {
+        j["pinned"] = true;
+        seen.insert(field(j, "sessionId"));
+        sessions.push_back(j);
+      }
+    for (auto &j : all)
+      if (seen.insert(field(j, "sessionId")).second)
+        sessions.push_back(j);
+    populate();
+  }
+};
+void page(shared_ptr<Load> group, size_t start) {
+  api(base + "recent?limit=100&offset=" + to_string(start), [=](J d) {
+    if (group->gen != revision)
+      return;
+    auto &list = d.at("conversations");
+    for (auto &row : list)
+      if (field(row, "provider") == "codex")
+        group->all.push_back(row);
+    if (!list.empty() && d.value("hasMore", false) &&
+        start + list.size() < 1000)
+      return page(group, start + list.size());
+    group->done = true;
+    group->publish();
+  });
+}
+void refresh() {
+  auto group = make_shared<Load>();
+  group->gen = ++revision;
+  page(group, 0);
+  api(base + "pinned", [group](J data) {
+    group->pins = data.at("sessions");
+    group->publish();
+  });
+}
+void openId(string id) {
+  status("OPENING SESSION");
+  api(base + escape(id),
+      [id](J j) { openShell(false, id, j.at("project").at("path")); });
+}
+void sessionMenu(POINT pt) {
+  ScreenToClient(ctl(Sessions), &pt);
+  auto ix =
+      SendMessageW(ctl(Sessions), LB_ITEMFROMPOINT, 0, MAKELPARAM(pt.x, pt.y));
+  if (ix >= visible.size())
+    return;
+  SendMessageW(ctl(Sessions), LB_SETCURSEL, ix, 0);
+  auto j = visible[ix];
+  auto sid = field(j, "sessionId"), path = base + escape(sid);
+  bool pinned = j.value("pinned", false);
+  HMENU m = CreatePopupMenu();
+  int n = 0;
+  for (auto s :
+       {pinned ? L"Unpin" : L"Pin to top", L"Rename", L"Copy Codex session ID",
+        L"Fork session", L"Archive session", L"Delete session"})
+    AppendMenuW(m, MF_STRING, ++n, s);
+  ClientToScreen(ctl(Sessions), &pt);
+  int id = TrackPopupMenu(m, TPM_RETURNCMD, pt.x, pt.y, 0, mainWin, nullptr);
+  DestroyMenu(m);
+  auto reload = [](J) { refresh(); };
+  if (id == 1)
+    api(path + "/pin", reload, "PUT", {{"isPinned", !pinned}});
+  if (id == 2) {
+    renameId = sid;
+    put(PanelTitle, L"Rename session");
+    put(Draft, wide(title(j)));
+    put(Apply, L"Rename");
+    showMode(Mode::Rename, Draft);
+  }
+  if (id == 3)
+    api(path + "/provider-id", [](J j) {
+      copyText(wide(field(j, "sessionId")));
+      status("Session ID copied");
+    });
+  if (id == 4)
+    api(
+        path + "/fork",
+        [](J j) {
+          refresh();
+          openId(j.at("sessionId"));
+        },
+        "POST", J::object());
+  if (id >= 5 &&
+      MessageBoxW(mainWin,
+                  ((id == 6 ? L"Permanently delete " : L"Archive ") +
+                   wide(title(j)) + L"?")
+                      .c_str(),
+                  L"CloudCodex",
+                  MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES)
+    api(path + (id == 6 ? "?force=true" : "?force=false"), reload, "DELETE");
+}
+void connected() {
+  authenticated = true;
+  busy = false;
+  EnableWindow(ctl(Submit), true);
+  put(Password, L"");
+  sessions.clear();
+  populate();
+  skills = J::array();
+  showMode(Mode::Shell, 999);
+  refresh();
+  api("/api/providers/codex/skills?workspacePath=" +
+          escape(field(config, "project")),
+      [](J d) { skills = d.at("skills"); });
+  openShell(true);
+}
+void login() {
+  put(Server, wide(field(config, "url")));
+  put(User, wide(field(config, "username")));
+  put(Project, wide(field(config, "project")));
+  put(Password, L"");
+  put(Hint, L"Enter the project path on the CloudCLI server.");
+  showMode(Mode::SignIn, text(Server).empty() ? Server
+                         : text(User).empty() ? User
+                                              : Password);
+}
+void submit() {
+  if (busy)
+    return;
+  string url = utf(text(Server)), user = utf(text(User)),
+         pw = utf(text(Password)), project = utf(text(Project));
+  while (url.ends_with('/'))
+    url.pop_back();
+  if (url.empty() || url.find_first_of("?#") != string::npos || user.empty() ||
+      pw.empty() || !project.starts_with("/")) {
+    put(Hint,
+        L"Enter a server URL, username, password and absolute project path.");
+    return;
+  }
+  busy = true;
+  put(Password, L"");
+  put(Hint, L"Signing in…");
+  EnableWindow(ctl(Submit), FALSE);
+  auto gen = ++account;
+  thread([=] {
+    try {
+      auto r = Request(url + "/api/auth/login", "", "POST",
+                       J{{"username", user}, {"password", pw}}.dump())
+                   .read();
+      auto token = field(r, "token");
+      if (token.empty())
+        throw runtime_error("No login token from CloudCLI");
+      post([=] {
+        if (gen != account)
+          return;
+        busy = false;
+        EnableWindow(ctl(Submit), true);
+        auto old = config;
+        config.erase("api_key");
+        config["username"] = user;
+        config["url"] = url;
+        config["project"] = project;
+        config["auth_token"] = token;
+        try {
+          save();
+        } catch (const exception &e) {
+          config = old;
+          put(Hint, wide(e.what()));
+          return;
+        }
+        connected();
+      });
+    } catch (const exception &e) {
+      post([gen, why = string(e.what())] {
+        if (gen == account) {
+          busy = false;
+          EnableWindow(ctl(Submit), true);
+          put(Hint, wide(why));
+          SetFocus(ctl(Password));
+        }
+      });
+    }
+  }).detach();
+}
+void filter() {
+  auto q = lower(utf(text(Query)));
+  results.clear();
+  SendMessageW(ctl(List), LB_RESETCONTENT, 0, 0);
+  for (auto &p : commands)
+    if (lower(p.first + " " + p.second).find(q) != string::npos) {
+      results.push_back(p);
+      auto label = wide(p.first + "   " + p.second);
+      SendMessageW(ctl(List), LB_ADDSTRING, 0, (LPARAM)label.c_str());
+    }
+  SendMessageW(ctl(List), LB_SETCURSEL, 0, 0);
+}
+void display() {
+  int i = SendMessageW(ctl(List), LB_GETCURSEL, 0, 0);
+  if (i < 0 || i >= themes.size())
+    return;
+  auto &p = *next(themes.begin(), i);
+  preview = imageFor(p.first);
+  put(Description, p.first + L"    /    " +
+                       wide(field(config, "font", field(p.second, "font"))));
+  InvalidateRect(ctl(Preview), nullptr, TRUE);
+}
+void picker() {
+  put(PanelTitle, L"Settings    /    Theme and terminal font");
+  put(Apply, L"Apply theme");
+  SendMessageW(ctl(List), LB_RESETCONTENT, 0, 0);
+  for (auto &[name, t] : themes)
+    SendMessageW(ctl(List), LB_ADDSTRING, 0, (LPARAM)name.c_str());
+  SendMessageW(ctl(List), LB_SETCURSEL,
+               distance(themes.begin(), themes.find(themeName)), 0);
+  showMode(Mode::Picker, List);
+  display();
+}
+void help() {
+  commands.clear();
+  for (auto &j : J::parse(suggestions))
+    commands.emplace_back(j[0], j[1]);
+  for (auto &j : skills)
+    commands.emplace_back("$" + field(j, "name"), field(j, "description"));
+  put(PanelTitle, L"Commands and skills");
+  put(Apply, L"Insert");
+  put(Query, L"");
+  filter();
+  showMode(Mode::Commands, Query);
+}
+void action(int id) {
+  switch (id) {
+  case New:
+    openShell();
+    break;
+  case Bash:
+    openShell(true);
+    break;
+  case Hotkeys: {
+    wstring help;
+    for (auto [key, desc] : cloudcli::shortcuts) {
+      help += wide(key) + (strlen(key) > 7 ? L"\t" : L"\t\t") + wide(desc) +
+              L"\r\n";
+    }
+    MessageBoxW(mainWin, help.c_str(), L"CloudCodex — Keyboard shortcuts",
+                MB_OK);
+    SetFocus(term);
+    break;
+  }
+  case Help:
+    help();
+    break;
+  case Settings:
+    picker();
+    break;
+  case Login:
+    login();
+    break;
+  case Submit:
+    submit();
+    break;
+  case Cancel:
+    ++account;
+    busy = false;
+    EnableWindow(ctl(Submit), TRUE);
+    put(Password, L"");
+    [[fallthrough]];
+  case Close:
+    showMode(Mode::Shell, 999);
+    break;
+  case Refresh:
+    refresh();
+    break;
+  case Hide:
+  case Reveal:
+    config["show_sessions"] = id == Reveal;
+    showMode(Mode::Shell, 999);
+    save();
+    break;
+  case FontPicker:
+  case ResetFont: {
+    if (id == ResetFont)
+      config.erase("font");
+    else {
+      LOGFONTW lf{};
+      GetObjectW(normalFont, sizeof(lf), &lf);
+      CHOOSEFONTW f{};
+      f.lStructSize = sizeof(f);
+      f.hwndOwner = mainWin;
+      f.lpLogFont = &lf;
+      f.Flags = CF_SCREENFONTS | CF_FIXEDPITCHONLY | CF_INITTOLOGFONTSTRUCT |
+                CF_LIMITSIZE;
+      f.nSizeMin = 8;
+      f.nSizeMax = 36;
+      if (!ChooseFontW(&f))
+        return;
+      config["font"] = utf(lf.lfFaceName) +
+                       (lf.lfWeight >= 700 ? " Bold " : " ") +
+                       to_string(f.iPointSize / 10);
+    }
+    applyTheme();
+    save();
+    display();
+    break;
+  }
+  case Apply: {
+    int i = SendMessageW(ctl(List), LB_GETCURSEL, 0, 0);
+    if (mode == Mode::Picker && i >= 0 && i < themes.size()) {
+      themeName = next(themes.begin(), i)->first;
+      config["theme"] = lower(utf(themeName));
+      applyTheme();
+      save();
+    } else if (mode == Mode::Commands && i >= 0 && i < results.size()) {
+      auto cmd = results[i].first;
+      if (!cmd.starts_with('/') && !cmd.starts_with('$'))
+        return;
+      paste(cmd.substr(0, cmd.find(' ')) + " ");
+    } else if (mode == Mode::Compose)
+      paste(utf(text(Draft)));
+    else if (mode == Mode::Rename && !text(Draft).empty())
+      api(base + escape(renameId), [](J) { refresh(); }, "PUT",
+          {{"summary", utf(text(Draft))}});
+    showMode(Mode::Shell, 999);
+    break;
+  }
+  }
+}
+void initialize() {
+  add(Brand, L"STATIC", L"  CLOUDCODEX", SS_CENTERIMAGE);
+  button(Hotkeys, L"?");
+  button(New, L"New Codex");
+  button(Bash, L"Bash");
+  button(Help, L"Commands && Skills");
+  button(Settings, L"Settings");
+  button(Login, L"Sign in");
+  button(Refresh, L"Refresh");
+  button(Hide, L"Hide");
+  button(Reveal, L"▶");
+  edit(Search);
+  list(Sessions);
+  add(Footer, L"STATIC", L"", SS_CENTERIMAGE);
+  add(Title, L"STATIC", L"> CLOUDCODEX    /    CloudCLI sign in",
+      SS_CENTERIMAGE);
+  int n = 0;
+  for (auto name :
+       {L"Server URL", L"Username", L"Password", L"Project path on server"})
+    add(300 + n++, L"STATIC", name);
+  edit(Server);
+  edit(User);
+  edit(Password, ES_PASSWORD);
+  edit(Project);
+  button(Submit, L"Sign in");
+  button(Cancel, L"Cancel");
+  add(Hint, L"STATIC", L"");
+  add(PanelTitle, L"STATIC", L"", SS_CENTERIMAGE);
+  list(List);
+  edit(Query);
+  edit(Draft);
+  button(Apply, L"Apply");
+  button(Close, L"Cancel");
+  button(FontPicker, L"Choose font");
+  button(ResetFont, L"Use theme font");
+  add(Preview, L"STATIC", L"", SS_OWNERDRAW);
+  add(Description, L"STATIC", L"");
+  term = add(999, L"CloudCodexTerminal", L"");
+  applyTheme();
+}
+bool shortcut(MSG &m) {
+  if (m.message != WM_KEYDOWN)
+    return false;
+  int k = m.wParam;
+  if (mode != Mode::Shell) {
+    if (k == VK_ESCAPE) {
+      if (mode != Mode::SignIn)
+        action(Close);
+      else if (authenticated)
+        action(Cancel);
+      else
+        DestroyWindow(mainWin);
+      return true;
+    }
+    if (k == VK_RETURN) {
+      action(mode == Mode::SignIn ? Submit : Apply);
+      return true;
+    }
+    if (k == VK_TAB) {
+      SetFocus(
+          GetNextDlgTabItem(mainWin, GetFocus(), GetKeyState(VK_SHIFT) < 0));
+      return true;
+    }
+    return false;
+  }
+  switch (k) {
+  case VK_F1:
+    help();
+    break;
+  case VK_F2:
+    if (!config.value("show_sessions", true))
+      action(Reveal);
+    SetFocus(ctl(Search));
+    break;
+  case VK_F3:
+    SetFocus(term);
+    break;
+  case VK_F4:
+    picker();
+    break;
+  case VK_F5:
+    refresh();
+    break;
+  case VK_F6:
+    login();
+    break;
+  case VK_F7:
+    put(PanelTitle, L"Local draft    /    Enter pastes without submitting");
+    put(Apply, L"Paste into terminal");
+    put(Draft, L"");
+    showMode(Mode::Compose, Draft);
+    break;
+  case VK_RETURN:
+    if (GetFocus() == ctl(Sessions) || GetFocus() == ctl(Search)) {
+      int i = SendMessageW(ctl(Sessions), LB_GETCURSEL, 0, 0);
+      if (i < 0)
+        i = 0;
+      if (i < visible.size())
+        openId(field(visible[i], "sessionId"));
+      break;
+    }
+    [[fallthrough]];
+  default:
+    return false;
+  }
+  return true;
+}
+LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
+  try {
+    switch (m) {
+    case WM_GETMINMAXINFO:
+      ((MINMAXINFO *)l)->ptMinTrackSize = {830, 550};
+      return 0;
+    case WM_SIZE:
+      if (k != SIZE_MINIMIZED)
+        layout();
+      return 0;
+    case WM_COMMAND: {
+      int id = LOWORD(k), evt = HIWORD(k);
+      if (id == Sessions && evt == LBN_SELCHANGE) {
+        int i = SendMessageW(ctl(Sessions), LB_GETCURSEL, 0, 0);
+        if (i >= 0 && i < visible.size())
+          openId(field(visible[i], "sessionId"));
+      } else if (id == Search && evt == EN_CHANGE)
+        populate();
+      else if (id == Query && evt == EN_CHANGE)
+        filter();
+      else if (id == List && evt == LBN_SELCHANGE && mode == Mode::Picker)
+        display();
+      else if (id == List && evt == LBN_DBLCLK)
+        action(Apply);
+      else if (evt == BN_CLICKED)
+        action(id);
+      return 0;
+    }
+    case WM_CONTEXTMENU:
+      if ((HWND)k == ctl(Sessions)) {
+        sessionMenu({short(LOWORD(l)), short(HIWORD(l))});
+        return 0;
+      }
+      break;
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLORLISTBOX:
+    case WM_CTLCOLOREDIT: {
+      if (!brush)
+        break;
+      SetBkColor((HDC)k, panel);
+      SetTextColor((HDC)k, ink);
+      return (LRESULT)brush;
+    }
+    case WM_ERASEBKGND:
+      return 1;
+    case WM_PAINT: {
+      PAINTSTRUCT ps;
+      auto dc = BeginPaint(w, &ps);
+      RECT r;
+      GetClientRect(w, &r);
+      fill(dc, r, panel);
+      if (mode == Mode::Shell) {
+        if (config.value("show_sessions", true))
+          imageDraw(dc, side.get(), {0, 48, 285, H});
+        imageDraw(dc, bar.get(), {190, 2, W - 580, 44});
+        fill(dc, {0, 46, W, 48}, accent);
+      }
+      EndPaint(w, &ps);
+      return 0;
+    }
+    case WM_DRAWITEM: {
+      auto &it = *(DRAWITEMSTRUCT *)l;
+      auto r = it.rcItem;
+      auto dc = it.hDC;
+      if (it.CtlID == Preview) {
+        fill(dc, r, panel);
+        if (preview) {
+          double ratio = min(double(r.right) / preview->GetWidth(),
+                             double(r.bottom) / preview->GetHeight());
+          r.right = LONG(preview->GetWidth() * ratio);
+          r.bottom = LONG(preview->GetHeight() * ratio);
+          imageDraw(dc, preview.get(), r);
+        }
+        return TRUE;
+      }
+      bool selected = it.itemState & (ODS_SELECTED | ODS_FOCUS);
+      fill(dc, r, accent);
+      InflateRect(&r, -1, -1);
+      if (!selected)
+        fill(dc, r, bg);
+      SetBkMode(dc, TRANSPARENT);
+      SetTextColor(dc, selected ? bg : accent);
+      auto s = text(it.CtlID);
+      DrawTextW(dc, s.c_str(), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+      return TRUE;
+    }
+    case WM_APP + 1: {
+      unique_ptr<Task> f((Task *)l);
+      execute(*f);
+      return 0;
+    }
+    case WM_DESTROY:
+      PostQuitMessage(0);
+      return 0;
+    }
+  } catch (const exception &e) {
+    status(e.what());
+  }
+  return DefWindowProcW(w, m, k, l);
+}
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
+  try {
+    ULONG_PTR tok;
+    Gdiplus::GdiplusStartupInput start;
+    Gdiplus::GdiplusStartup(&tok, &start, nullptr);
+    wchar_t path[32768];
+    GetModuleFileNameW(nullptr, path, 32768);
+    root = fs::path(path).parent_path();
+    load();
+    for (auto &f : fs::directory_iterator(root / L"themes/fonts"))
+      if (f.path().extension() == L".ttf")
+        AddFontResourceExW(f.path().c_str(), FR_PRIVATE, nullptr);
+    for (auto &f : fs::directory_iterator(root / L"themes"))
+      if (f.path().extension() == L".json") {
+        auto j = readJson(f.path());
+        if (j.empty())
+          continue;
+        auto name = f.path().stem().wstring();
+        themes[name] = j;
+        if (lower(utf(name)) == lower(field(config, "theme", "terminal 80")))
+          themeName = name;
+      }
+    if (themes.empty())
+      throw runtime_error("No themes found");
+    if (themeName.empty())
+      themeName = themes.begin()->first;
+    WNDCLASSW wc{};
+    wc.hInstance = instance;
+    wc.lpfnWndProc = terminalProc;
+    wc.hCursor = LoadCursorW(nullptr, IDC_IBEAM);
+    wc.lpszClassName = L"CloudCodexTerminal";
+    RegisterClassW(&wc);
+    wc.lpszClassName = L"CloudCodex";
+    wc.lpfnWndProc = windowProc;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    RegisterClassW(&wc);
+    mainWin = CreateWindowW(wc.lpszClassName, L"CloudCodex",
+                            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                            CW_USEDEFAULT, CW_USEDEFAULT, 1160, 720, nullptr,
+                            nullptr, instance, nullptr);
+    check(mainWin, "Window creation failed");
+    initialize();
+    if (field(config, "auth_token").empty() || wstring(args) == L"--login")
+      login();
+    else
+      connected();
+    ShowWindow(mainWin, show);
+    UpdateWindow(mainWin);
+    SetFocus(mode == Mode::Shell ? term : ctl(Server));
+    MSG m;
+    while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+      try {
+        if (shortcut(m))
+          continue;
+        TranslateMessage(&m);
+        DispatchMessageW(&m);
+      } catch (const exception &e) {
+        status(e.what());
+      }
+    }
+    if (active)
+      active->stop();
+    ExitProcess(0);
+  } catch (const exception &e) {
+    MessageBoxW(nullptr, wide(e.what()).c_str(), L"CloudCodex", MB_ICONERROR);
+    return 1;
+  }
+}

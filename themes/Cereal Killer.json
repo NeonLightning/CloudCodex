@@ -1,0 +1,32 @@
+{
+  "background": "#201d18",
+  "foreground": "#fff1cf",
+  "panel": "#e3d4b6",
+  "accent": "#ffc544",
+  "secondary": "#ea5839",
+  "muted": "#efdbb2",
+  "rule": "#8c7f67",
+  "font": "Comic Mono Bold 12",
+  "cursor": "BLOCK",
+  "palette": [
+    "201d18",
+    "f28783",
+    "a6ef55",
+    "f2db88",
+    "93aaff",
+    "eeb6ed",
+    "7fddec",
+    "fff1cf",
+    "898fab",
+    "ffa29f",
+    "caff77",
+    "ffc544",
+    "b8c6ff",
+    "ea5839",
+    "efdbb2",
+    "ffffff"
+  ],
+  "css": "\n    window, dialog, notebook, notebook header, notebook stack, menu, menuitem, list, list row, viewport {\n        background: #201d18; color: #fff1cf; font-family: \"sans-serif\", monospace;\n    }\n    #sidebar, #sidebar list, #sidebar row, #bar, #status {background: #e3d4b6;}\n    #bar {border-bottom: 2px solid #ea5839; padding: 7px 12px;}\n    #status {color: #efdbb2; border-top: 1px solid #8c7f67; padding: 5px 10px;}\n    label {color: inherit;}\n    .app-title {color: #ffc544; font-size: 18px; font-weight: bold; letter-spacing: 1px;}\n    button, entry, combobox button {\n        color: #ffc544; background: #201d18; border: 1px solid #8c7f67;\n        border-radius: 0px; box-shadow: none; text-shadow: none; padding: 4px 10px;\n    }\n    entry {color: #fff1cf; caret-color: #ffc544;}\n    entry image, entry placeholder, .dim-label {color: #efdbb2; opacity: 1;}\n    entry:focus, button:focus {border-color: #ffc544;}\n    #sidebar row {border-bottom: 1px solid #8c7f67; border-left: 3px solid transparent;}\n    #sidebar row:hover, list row:hover {background: #201d18; border-left-color: #ea5839; color: #ffc544;}\n    #sidebar row:selected, list row:selected, button:hover, menuitem:hover, #new {\n        background: #ffc544; color: #201d18; border-color: #ffc544;\n    }\n    #sidebar row:selected label, list row:selected label {color: #201d18;}\n    menuitem:hover .dim-label {color: #201d18;}\n    paned separator {background: #8c7f67; min-width: 2px;}\n    scrollbar slider {background: #8c7f67;}\n    \n    window, dialog, menu, menuitem, label, entry, button {font-family: \"Comic Neue\", cursive; font-size: 12pt;}\n    #sidebar, #sidebar list, #sidebar viewport, #terminal-frame {background: transparent;}\n    #bar, #deck {background: #e7d9bb; color: #20162a;}\n    #bar {padding: 4px 10px; border-bottom: 2px solid #37294b;}\n    #sidebar label, #bar button, #sidebar button, #bar #new, .app-title {\n        font-family: \"Comic Neue\", cursive; font-weight: 900; color: #fff4db; background: #aa2643; border-radius: 0;}\n    #bar button, #sidebar button, #bar #new {border: 1px solid #70112f; box-shadow: 2px 2px #37294b;}\n    #bar button:hover, #bar #new:hover, #sidebar button:hover {background: #712042;}\n    #bar button label, #sidebar button label {background: transparent;}\n    .app-title {padding: 3px 8px; letter-spacing: 1px; font-size: 16px;}\n    #sidebar entry {background: #fff4d8; color: #241c14; caret-color: #251c14; border: 2px solid #35244c;}\n    #sidebar entry image, #sidebar entry placeholder {color: #655740;}\n    #sidebar row {background: rgba(23,25,66,.88); margin: 3px; border: 2px solid #70d9d4; border-radius: 32px;}\n    #sidebar row label {background: transparent; color: #fff6dc;}\n    #sidebar row .dim-label {color: #76e3ec; font-weight: normal;}\n    #sidebar row:hover {background: #323f86;}\n    #sidebar row:selected {background: #92203f; border-color: #ffd84a;}\n    #sidebar row:selected label {color: #fff6dc;}\n    #terminal-frame {padding: 6px 12px;}\n    #status {background: #99213c; color: #fff4dc; font-weight: bold;}\n    \n    #sessions-scroll, #sessions-scroll undershoot, #sessions-scroll overshoot,\n    #sessions-scroll junction, #sessions-scroll scrollbar, #sessions-scroll scrollbar * {\n        background: transparent; border: none; box-shadow: none;\n        transition: none; padding: 0; margin: 0;\n    }\n    #sessions-scroll scrollbar {min-width: 10px; opacity: 0;}\n    #sessions-scroll scrollbar:hover, #sessions-scroll scrollbar.moving,\n    #sessions-scroll scrollbar:active {opacity: 1;}\n    #sessions-scroll scrollbar slider {\n        background: #8c7f67; min-width: 8px; min-height: 32px; border-radius: 0;\n    }\n    #sessions-scroll scrollbar slider:hover, #sessions-scroll scrollbar slider:active {\n        background: #efdbb2;\n    }\n    ",
+  "ui_font": "Comic Neue",
+  "ui_size": 16
+}

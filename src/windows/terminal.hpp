@@ -1,0 +1,392 @@
+#pragma once
+#include "transport.hpp"
+#include <vterm.h>
+using Cell = VTermScreenCell;
+VTerm *vt = nullptr;
+VTermScreen *screen = nullptr;
+int rows = 25, cols = 80, cw = 9, ch = 18, offset = 0;
+bool cursor = true;
+deque<vector<Cell>> history;
+int anchor = -1, endSel = -1;
+HWND term;
+HFONT normalFont, boldFont, uiFont;
+J theme;
+wstring themeName;
+COLORREF bg, fg, panel, accent, ink;
+unique_ptr<Gdiplus::Bitmap> wallpaper;
+COLORREF color(string s) {
+  auto v = strtoul(s.c_str() + (s.starts_with("#") ? 1 : 0), nullptr, 16);
+  return RGB(v >> 16, (v >> 8) & 255, v & 255);
+}
+VTermColor rgb(COLORREF c) {
+  VTermColor v;
+  vterm_color_rgb(&v, GetRValue(c), GetGValue(c), GetBValue(c));
+  return v;
+}
+COLORREF paintColor(VTermColor c) {
+  vterm_screen_convert_color_to_rgb(screen, &c);
+  return RGB(c.rgb.red, c.rgb.green, c.rgb.blue);
+}
+void input(string data) {
+  if (active && !data.empty())
+    active->send({{"type", "input"}, {"data", data}});
+  offset = 0;
+  anchor = -1;
+  InvalidateRect(term, nullptr, FALSE);
+}
+void paste(string s) {
+  if (!vt)
+    return;
+  vterm_keyboard_start_paste(vt);
+  input(s);
+  vterm_keyboard_end_paste(vt);
+}
+wstring clipboard() {
+  wstring value;
+  if (OpenClipboard(mainWin)) {
+    auto p = GetClipboardData(CF_UNICODETEXT);
+    if (p) {
+      auto s = (wchar_t *)GlobalLock(p);
+      if (s)
+        value = s;
+      GlobalUnlock(p);
+    }
+    CloseClipboard();
+  }
+  return value;
+}
+void copyText(wstring value) {
+  if (!OpenClipboard(mainWin))
+    return;
+  auto bytes = (value.size() + 1) * sizeof(wchar_t);
+  auto h = GlobalAlloc(GMEM_MOVEABLE, bytes);
+  if (h) {
+    memcpy(GlobalLock(h), value.c_str(), bytes);
+    GlobalUnlock(h);
+    EmptyClipboard();
+    if (!SetClipboardData(CF_UNICODETEXT, h))
+      GlobalFree(h);
+  }
+  CloseClipboard();
+}
+void applyPalette() {
+  if (!screen)
+    return;
+  auto f = rgb(fg), b = rgb(bg);
+  vterm_screen_set_default_colors(screen, &f, &b);
+  auto pal = theme["palette"];
+  if (pal.is_array())
+    for (int i = 0; i < min(16, (int)pal.size()); i++) {
+      auto c = rgb(color(pal[i]));
+      vterm_state_set_palette_color(vterm_obtain_state(vt), i, &c);
+    }
+}
+void resizeTerm() {
+  if (!term)
+    return;
+  RECT r;
+  GetClientRect(term, &r);
+  int w = max(4, int(r.right - 18) / cw), h = max(2, int(r.bottom - 14) / ch);
+  if (w == cols && h == rows)
+    return;
+  cols = w;
+  rows = h;
+  anchor = -1;
+  offset = 0;
+  if (vt)
+    vterm_set_size(vt, rows, cols);
+  if (active)
+    active->send({{"type", "resize"}, {"cols", cols}, {"rows", rows}});
+  InvalidateRect(term, nullptr, FALSE);
+}
+void openShell(bool bash = false, string sid = "", string path = "") {
+  if (path.empty())
+    path = field(config, "project");
+  if (active) {
+    active->stop();
+    active.reset();
+  }
+  if (vt)
+    vterm_free(vt);
+  history.clear();
+  anchor = -1;
+  offset = 0;
+  cursor = true;
+  vt = vterm_new(rows, cols);
+  vterm_set_utf8(vt, 1);
+  vterm_output_set_callback(
+      vt, [](const char *p, size_t n, void *) { input(string(p, n)); },
+      nullptr);
+  screen = vterm_obtain_screen(vt);
+  static VTermScreenCallbacks cb{};
+  cb.movecursor = [](VTermPos, VTermPos, int visible, void *) {
+    cursor = visible;
+    return 1;
+  };
+  cb.sb_pushline = [](int n, const Cell *c, void *) {
+    history.emplace_back(c, c + n);
+    if (history.size() > 10000)
+      history.pop_front();
+    return 1;
+  };
+  cb.sb_popline = [](int n, Cell *c, void *) {
+    if (history.empty())
+      return 0;
+    auto &v = history.back();
+    copy_n(v.data(), min(n, (int)v.size()), c);
+    history.pop_back();
+    return 1;
+  };
+  cb.sb_clear = [](void *) {
+    history.clear();
+    offset = 0;
+    return 1;
+  };
+  vterm_screen_set_callbacks(screen, &cb, nullptr);
+  vterm_screen_enable_altscreen(screen, 1);
+  vterm_screen_reset(screen, 1);
+  applyPalette();
+  status("CONNECTING");
+  SetFocus(term);
+  InvalidateRect(term, nullptr, FALSE);
+  startSocket(cloudcli::initialize(path, sid, bash, !bash, cols, rows,
+                                   themeName == L"Light"));
+}
+string activityText;
+void output(string data) {
+  if (!vt)
+    return;
+  vterm_input_write(vt, data.data(), data.size());
+  vterm_screen_flush_damage(screen);
+  if (data.find("› ") != string::npos)
+    status("READY");
+  else if (data.find("Thinking") != string::npos)
+    status("THINKING");
+  else if (data.find("• Ran") != string::npos)
+    status("COMMAND");
+  else if (data.find("• ") != string::npos)
+    status("TALKING");
+  InvalidateRect(term, nullptr, FALSE);
+}
+Cell cellAt(int y, int x) {
+  Cell c{};
+  y -= offset;
+  if (y < 0) {
+    int i = int(history.size()) + y;
+    if (i >= 0 && x < int(history[i].size()))
+      c = history[i][x];
+  } else if (screen)
+    vterm_screen_get_cell(screen, {y, x}, &c);
+  return c;
+}
+wstring glyph(Cell c) {
+  wstring s;
+  for (uint32_t u : c.chars) {
+    if (!u || u > 0x10ffff)
+      break;
+    if (u >= 65536) {
+      u -= 65536;
+      s += wchar_t(0xd800 + (u >> 10));
+      u = 0xdc00 + (u & 1023);
+    }
+    s += wchar_t(u);
+  }
+  return s;
+}
+wstring rangeText(int a, int b) {
+  if (a > b)
+    swap(a, b);
+  wstring result;
+  for (int i = a; i <= b; i++) {
+    if (i > a && i % cols == 0) {
+      while (result.ends_with(L' '))
+        result.pop_back();
+      result += L"\r\n";
+    }
+    auto c = cellAt(i / cols, i % cols);
+    if (c.chars[0] != UINT32_MAX)
+      result += c.chars[0] ? glyph(c) : L" ";
+  }
+  return result;
+}
+void fill(HDC dc, RECT r, COLORREF c) {
+  SetDCBrushColor(dc, c);
+  FillRect(dc, &r, (HBRUSH)GetStockObject(DC_BRUSH));
+}
+void paintTerminal() {
+  PAINTSTRUCT ps;
+  HDC target = BeginPaint(term, &ps);
+  RECT r;
+  GetClientRect(term, &r);
+  HDC dc = CreateCompatibleDC(target);
+  auto bitmap = CreateCompatibleBitmap(target, r.right, r.bottom);
+  auto old = SelectObject(dc, bitmap);
+  fill(dc, r, bg);
+  if (wallpaper) {
+    Gdiplus::Graphics g(dc);
+    g.DrawImage(wallpaper.get(), 0, 0, (int)r.right, (int)r.bottom);
+  }
+  SetBkMode(dc, TRANSPARENT);
+  VTermPos pos{};
+  if (vt)
+    vterm_state_get_cursorpos(vterm_obtain_state(vt), &pos);
+  if (screen)
+    for (int y = 0; y < rows; y++)
+      for (int x = 0; x < cols; x++) {
+        auto c = cellAt(y, x);
+        int i = y * cols + x;
+        bool selected =
+            anchor >= 0 && i >= min(anchor, endSel) && i <= max(anchor, endSel);
+        auto f = VTERM_COLOR_IS_DEFAULT_FG(&c.fg) ? fg : paintColor(c.fg),
+             b = VTERM_COLOR_IS_DEFAULT_BG(&c.bg) ? bg : paintColor(c.bg);
+        if (c.attrs.reverse)
+          swap(f, b);
+        if (selected) {
+          b = accent;
+          f = bg;
+        }
+        int left = 9 + x * cw, top = 7 + y * ch;
+        RECT rect{left, top, left + cw * max(1, int(c.width)), top + ch};
+        if (selected || b != bg && c.width)
+          fill(dc, rect, b);
+        if (c.chars[0] && c.chars[0] != UINT32_MAX) {
+          auto s = glyph(c);
+          SetTextColor(dc, f);
+          SelectObject(dc, c.attrs.bold ? boldFont : normalFont);
+          ExtTextOutW(dc, left, top, ETO_CLIPPED, &rect, s.data(), s.size(),
+                      nullptr);
+          if (c.attrs.underline)
+            fill(dc, {left, top + ch - 2, left + cw, top + ch - 1}, f);
+        }
+      }
+  if (vt && cursor && !offset && GetFocus() == term) {
+    int x = 9 + cw * pos.col, y = 7 + ch * pos.row;
+    RECT caret{x, y, x + cw, y + ch};
+    auto kind = field(theme, "cursor");
+    if (kind == "IBEAM")
+      caret.right = x + 2;
+    else if (kind == "UNDERLINE")
+      caret.top = y + ch - 2;
+    InvertRect(dc, &caret);
+  }
+  BitBlt(target, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
+  SelectObject(dc, old);
+  DeleteObject(bitmap);
+  DeleteDC(dc);
+  EndPaint(term, &ps);
+}
+void openLink(int i) {
+  int start = i / cols * cols;
+  auto line = rangeText(start, start + cols - 1);
+  int p = i % cols;
+  if (p >= line.size())
+    return;
+  auto a = line.find_last_of(L" \t<>\"", p) + 1;
+  auto b = line.find_first_of(L" \t<>\"", p);
+  auto url = line.substr(a, b - a);
+  if (url.starts_with(L"https://") || url.starts_with(L"http://"))
+    ShellExecuteW(mainWin, L"open", url.c_str(), nullptr, nullptr,
+                  SW_SHOWNORMAL);
+}
+LRESULT CALLBACK terminalProc(HWND w, UINT m, WPARAM k, LPARAM l) {
+  auto index = [=] {
+    return clamp((int(short(HIWORD(l))) - 7) / ch, 0, rows - 1) * cols +
+           clamp((int(short(LOWORD(l))) - 9) / cw, 0, cols - 1);
+  };
+  bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
+  switch (m) {
+  case WM_PAINT:
+    paintTerminal();
+    return 0;
+  case WM_ERASEBKGND:
+    return 1;
+  case WM_SIZE:
+    resizeTerm();
+    return 0;
+  case WM_SETFOCUS:
+  case WM_KILLFOCUS:
+    InvalidateRect(w, nullptr, FALSE);
+    return 0;
+  case WM_MOUSEWHEEL:
+    offset = clamp(offset - GET_WHEEL_DELTA_WPARAM(k) / 120 * 3, 0,
+                   (int)history.size());
+    anchor = -1;
+    InvalidateRect(w, nullptr, FALSE);
+    return 0;
+  case WM_LBUTTONDOWN:
+    SetFocus(w);
+    SetCapture(w);
+    anchor = endSel = index();
+    return 0;
+  case WM_MOUSEMOVE:
+    if (GetCapture() == w) {
+      endSel = index();
+      InvalidateRect(w, nullptr, FALSE);
+    }
+    return 0;
+  case WM_LBUTTONUP:
+    ReleaseCapture();
+    if (anchor == index()) {
+      openLink(index());
+      anchor = -1;
+      InvalidateRect(w, nullptr, FALSE);
+    }
+    return 0;
+  case WM_CONTEXTMENU: {
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING, 1, L"Copy");
+    AppendMenuW(menu, MF_STRING, 2, L"Paste");
+    POINT pt;
+    GetCursorPos(&pt);
+    int id = TrackPopupMenu(menu, TPM_RETURNCMD, pt.x, pt.y, 0, w, nullptr);
+    DestroyMenu(menu);
+    if (id == 1 && anchor >= 0)
+      copyText(rangeText(anchor, endSel));
+    if (id == 2)
+      paste(utf(clipboard()));
+    return 0;
+  }
+  case WM_KEYDOWN: {
+    if (!vt)
+      return 0;
+    if (ctrl && k == 'C' && shift) {
+      if (anchor >= 0)
+        copyText(rangeText(anchor, endSel));
+      return 0;
+    }
+    if ((ctrl && k == 'V') || (shift && k == VK_INSERT)) {
+      paste(utf(clipboard()));
+      return 0;
+    }
+    static const map<int, VTermKey> keys = {
+        {VK_UP, VTERM_KEY_UP},         {VK_DOWN, VTERM_KEY_DOWN},
+        {VK_LEFT, VTERM_KEY_LEFT},     {VK_RIGHT, VTERM_KEY_RIGHT},
+        {VK_HOME, VTERM_KEY_HOME},     {VK_END, VTERM_KEY_END},
+        {VK_DELETE, VTERM_KEY_DEL},    {VK_PRIOR, VTERM_KEY_PAGEUP},
+        {VK_NEXT, VTERM_KEY_PAGEDOWN}, {VK_INSERT, VTERM_KEY_INS}};
+    if (keys.count(k))
+      vterm_keyboard_key(vt, keys.at(k),
+                         VTermModifier((shift ? VTERM_MOD_SHIFT : 0) |
+                                       (ctrl ? VTERM_MOD_CTRL : 0)));
+    return 0;
+  }
+  case WM_CHAR: {
+    if (!vt || k == 22 || k == 3 && shift)
+      return 0;
+    static wchar_t high = 0;
+    if (k >= 0xd800 && k <= 0xdbff) {
+      high = k;
+      return 0;
+    }
+    wstring s;
+    if (high) {
+      s += high;
+      high = 0;
+    }
+    s += wchar_t(k == 8 ? 127 : k);
+    input(utf(s));
+    return 0;
+  }
+  }
+  return DefWindowProcW(w, m, k, l);
+}

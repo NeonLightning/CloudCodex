@@ -1,0 +1,15 @@
+/build/
+/dist/
+/build.log
+config.json
+credentials.key
+*.log
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.bak
+*.swp
+*~

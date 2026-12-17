@@ -1,0 +1,79 @@
+# CloudCodex
+
+CloudCodex is a desktop terminal for CloudCLI. Browse saved sessions, open Codex, or run Bash in a project on your server. The client runs on Linux and Windows without Python.
+
+**You need a running CloudCLI server**, a CloudCLI account, and a project directory on the server. Codex also needs to be installed and signed in on that server.
+
+## Download
+
+Choose one package from the [latest release](https://github.com/NeonLightning/CloudCodex/releases/latest). All three include 20 themes, preview images, and fonts.
+
+| Platform | Package | When to choose it |
+| --- | --- | --- |
+| Linux x86-64 | `CloudCodex-linux-x86_64-compact.tar.xz` | Smaller download with GTK 3 and VTE included. Requires compatible system libraries, including ICU 78, GLib, Pango, Cairo and GnuTLS. |
+| Linux x86-64 | `CloudCodex-linux-x86_64.tar.gz` | Bundles more libraries. Try this if the compact build reports a missing library. |
+| Windows x64 | `CloudCodex-windows-x64.7z` | Native Windows client using Win32 and libvterm. |
+
+The Linux packages were tested on CachyOS. Both need a compatible glibc, GNU tar at `/usr/bin/tar`, zstd, and permission to run programs from `/tmp`. The unsigned Windows build was tested under Wine with a simulated server. Native Windows testing is still pending.
+
+## Get started
+
+1. Extract the entire archive into a private folder you can write to. Keep `themes/` and `config.json` beside the executable.
+2. Run `./cloudcodex` on Linux or double-click `cloudcodex.exe` on Windows.
+3. Enter your CloudCLI server URL, username, password, and the absolute path to your project **on the server**, such as `/srv/projects/example`. Use HTTPS for remote connections.
+4. Choose **New Codex**, **Bash**, or a saved session from the sidebar.
+
+**Before reopening a session**, let any running task finish. Reopening the saved conversation starts a fresh Codex process and can interrupt work in the previous one.
+
+![CloudCodex theme preview with a sample project and a terminal running tests](themes/Cereal%20Killer.png)
+
+## Everyday controls
+
+Right-click a session to pin, rename, fork, archive, delete, or copy its ID. Use **Hide** to collapse the sidebar and the arrow tab to bring it back. **Settings** lets you override the theme font.
+
+Click **?** beside **CLOUDCODEX** for the full shortcut list.
+
+| Key | Action |
+| --- | --- |
+| F1 | Browse commands and skills |
+| F2 / F3 | Focus session search / terminal |
+| F4 | Preview and choose a theme |
+| F5 | Refresh sessions |
+| F6 | Open CloudCLI sign-in |
+| F7 | Draft text locally, then press Enter to paste it for review |
+| Ctrl + Shift + C | Copy selected terminal text |
+| Ctrl + V | Paste |
+| Ctrl + C | Interrupt the running command |
+
+## Privacy and updates
+
+The client saves a token after sign-in and discards the password. Linux uses libsodium with a per-user key in `~/.local/share/cloudcodex/credentials.key`. Windows uses DPAPI for the current user. The project path and display preferences remain readable.
+
+Keep your configuration and key private. Share the original release archive only. To update, close CloudCodex, extract the new version to a fresh folder, then copy your existing `config.json` into it on the same machine and user account.
+
+## Build from source
+
+Build on Linux with a C++20 compiler. The scripts place packages and unpacked applications in `dist/`.
+
+### Linux
+
+Install CMake, pkg-config, GTK 3, VTE 2.91, libsoup 3, glib-networking, libsodium, Fontconfig, nlohmann-json, binutils, tar, gzip, xz and zstd. The packaging script uses the Arch Linux library layout.
+
+```sh
+./build-linux.sh compact
+./build-linux.sh portable
+```
+
+Use `./build-linux.sh system` for a smaller package that relies on system libraries, or omit the argument to build all three variants.
+
+### Windows cross-build
+
+Install the x86_64 MinGW-w64 GCC, G++ and windres tools plus 7-Zip.
+
+```sh
+./build-windows.sh 7z x64
+```
+
+Use `zip` in place of `7z` for a ZIP archive. Omit `x64` to also build 32-bit Windows with the i686 toolchain.
+
+Bundled font licenses are in [themes/fonts/licenses](themes/fonts/licenses). Vendored library notices are in [third_party](third_party).

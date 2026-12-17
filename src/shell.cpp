@@ -1,0 +1,159 @@
+#include "client.hpp"
+#include "protocol.hpp"
+#include <sys/signalfd.h>
+namespace {
+SoupWebsocketConnection *socketConn = nullptr;
+GMainLoop *loop;
+string pending;
+bool plain = false;
+void sendFrame(const J &msg) {
+  if (socketConn && soup_websocket_connection_get_state(socketConn) ==
+                        SOUP_WEBSOCKET_STATE_OPEN) {
+    auto line = msg.dump(-1, ' ', false, J::error_handler_t::replace);
+    soup_websocket_connection_send_text(socketConn, line.c_str());
+  }
+}
+J sizeFrame() {
+  winsize s{};
+  ioctl(0, TIOCGWINSZ, &s);
+  return {{"type", "resize"},
+          {"cols", max(2, int(s.ws_col))},
+          {"rows", max(2, int(s.ws_row))}};
+}
+void title(string value) {
+  cout << "\033]0;CloudCodex · " << value << "\007" << flush;
+}
+void message(SoupWebsocketConnection *, int type, GBytes *b, gpointer) {
+  if (type != SOUP_WEBSOCKET_DATA_TEXT)
+    return;
+  gsize n;
+  auto p = (const char *)g_bytes_get_data(b, &n);
+  auto o = J::parse(p, p + n, nullptr, false);
+  string kind = str(o, "type"), data = str(o, "data");
+  // CloudCLI emits auth_url for ordinary links too. Only terminal output
+  // and connection events should drive the activity indicator.
+  if (kind == "output") {
+    cout << data << flush;
+  } else if (kind == "error") {
+    cerr << str(o, "message", "CloudCLI error") << endl;
+    g_main_loop_quit(loop);
+  }
+}
+gboolean input(gint fd, GIOCondition, gpointer) {
+  char buf[16384];
+  auto n = read(fd, buf, sizeof buf);
+  if (n <= 0) {
+    g_main_loop_quit(loop);
+    return G_SOURCE_CONTINUE;
+  }
+  pending.append(buf, n);
+  size_t end = pending.size();
+  for (size_t i = end; i > 0;) {
+    auto ch = (unsigned char)pending[--i];
+    if ((ch & 192) == 128)
+      continue;
+    size_t count = ch < 192 ? 1 : ch < 224 ? 2 : ch < 240 ? 3 : 4;
+    if (end - i < count)
+      end = i;
+    break;
+  }
+  if (end) {
+    sendFrame({{"type", "input"}, {"data", pending.substr(0, end)}});
+    pending.erase(0, end);
+  }
+  return G_SOURCE_CONTINUE;
+}
+} // namespace
+int shell(int argc, char **argv) {
+  string project = argv[2], sid = argv[3], url = str(config, "url");
+  plain = string(argv[4]) == "bash";
+  bool restart = !plain && string(argv[4]) != "reattach";
+  url.replace(0, 4, "ws");
+  termios original{}, raw{};
+  tcgetattr(0, &original);
+  raw = original;
+  cfmakeraw(&raw);
+  loop = g_main_loop_new(nullptr, false);
+  for (;;) {
+    title("CONNECTING");
+    g_autoptr(SoupMessage) m = request("GET", url + "/shell");
+    soup_session_websocket_connect_async(
+        http, m, nullptr, nullptr, 0, nullptr,
+        [](GObject *o, GAsyncResult *r, gpointer) {
+          GError *err = nullptr;
+          socketConn =
+              soup_session_websocket_connect_finish(SOUP_SESSION(o), r, &err);
+          if (err) {
+            cerr << err->message << endl;
+            g_error_free(err);
+          }
+          g_main_loop_quit(loop);
+        },
+        nullptr);
+    g_main_loop_run(loop);
+    if (socketConn) {
+      g_signal_connect(socketConn, "message", G_CALLBACK(message), nullptr);
+      g_signal_connect(socketConn, "closed",
+                       G_CALLBACK(+[](SoupWebsocketConnection *, gpointer) {
+                         g_main_loop_quit(loop);
+                       }),
+                       nullptr);
+      soup_websocket_connection_set_keepalive_interval(socketConn, 20);
+      soup_websocket_connection_set_max_incoming_payload_size(socketConn,
+                                                              32 * 1024 * 1024);
+      tcsetattr(0, TCSANOW, &raw);
+      pending.clear();
+      auto in = g_unix_fd_add(0, G_IO_IN, input, nullptr);
+      auto initial = sizeFrame();
+      auto init = cloudcli::initialize(project, sid, plain, restart,
+                                       initial["cols"], initial["rows"],
+                                       str(config, "theme") == "light");
+      sendFrame(init);
+      restart = false;
+      auto smaller = initial;
+      smaller["cols"] = max(2, initial["cols"].get<int>() - 1);
+      sendFrame(smaller);
+      sendFrame(initial);
+      sigset_t signals;
+      sigemptyset(&signals);
+      sigaddset(&signals, SIGWINCH);
+      pthread_sigmask(SIG_BLOCK, &signals, nullptr);
+      int fd = signalfd(-1, &signals, SFD_CLOEXEC | SFD_NONBLOCK);
+      auto timer = g_unix_fd_add(
+          fd, G_IO_IN,
+          [](gint fd, GIOCondition, gpointer p) -> gboolean {
+            signalfd_siginfo info;
+            while (read(fd, &info, sizeof info) == sizeof info) {
+            }
+            auto &old = *static_cast<J *>(p);
+            auto now = sizeFrame();
+            if (now != old) {
+              sendFrame(now);
+              old = now;
+            }
+            return G_SOURCE_CONTINUE;
+          },
+          &initial);
+      title(plain ? "SHELL" : "READY");
+      g_main_loop_run(loop);
+      g_source_remove(timer);
+      close(fd);
+      g_source_remove(in);
+      g_object_unref(socketConn);
+      socketConn = nullptr;
+    }
+    title("DISCONNECTED");
+    cout << "\r\nDisconnected. Press r to reconnect or F2 to choose a "
+            "session.\r\n"
+         << flush;
+    tcsetattr(0, TCSANOW, &raw);
+    char ch;
+    do {
+      if (read(0, &ch, 1) != 1) {
+        tcsetattr(0, TCSANOW, &original);
+        return 0;
+      }
+    } while (ch != 'r' && ch != 'R');
+    tcsetattr(0, TCSANOW, &original);
+  }
+}

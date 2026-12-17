@@ -1,0 +1,32 @@
+{
+  "background": "#061418",
+  "foreground": "#c8fbe7",
+  "panel": "#113035",
+  "accent": "#ff9d85",
+  "secondary": "#74dcc9",
+  "muted": "#90d5c5",
+  "rule": "#387669",
+  "font": "Fragment Mono 11",
+  "cursor": "UNDERLINE",
+  "palette": [
+    "061418",
+    "f08776",
+    "88d6a6",
+    "f7c77d",
+    "80b5d9",
+    "ed9aad",
+    "6ccebc",
+    "c7eadc",
+    "70988e",
+    "ffab95",
+    "9afbd7",
+    "ffe995",
+    "a1cfea",
+    "ffb4b2",
+    "90f9ea",
+    "edfff7"
+  ],
+  "css": "\n    window, dialog, notebook, notebook header, notebook stack, menu, menuitem, list, list row, viewport {\n        background: #061418; color: #c8fbe7; font-family: \"sans-serif\", monospace;\n    }\n    #sidebar, #sidebar list, #sidebar row, #bar, #status {background: #113035;}\n    #bar {border-bottom: 2px solid #74dcc9; padding: 7px 12px;}\n    #status {color: #90d5c5; border-top: 1px solid #387669; padding: 5px 10px;}\n    label {color: inherit;}\n    .app-title {color: #ff9d85; font-size: 18px; font-weight: bold; letter-spacing: 1px;}\n    button, entry, combobox button {\n        color: #ff9d85; background: #061418; border: 1px solid #387669;\n        border-radius: 0px; box-shadow: none; text-shadow: none; padding: 4px 10px;\n    }\n    entry {color: #c8fbe7; caret-color: #ff9d85;}\n    entry image, entry placeholder, .dim-label {color: #90d5c5; opacity: 1;}\n    entry:focus, button:focus {border-color: #ff9d85;}\n    #sidebar row {border-bottom: 1px solid #387669; border-left: 3px solid transparent;}\n    #sidebar row:hover, list row:hover {background: #061418; border-left-color: #74dcc9; color: #ff9d85;}\n    #sidebar row:selected, list row:selected, button:hover, menuitem:hover, #new {\n        background: #ff9d85; color: #061418; border-color: #ff9d85;\n    }\n    #sidebar row:selected label, list row:selected label {color: #061418;}\n    menuitem:hover .dim-label {color: #061418;}\n    paned separator {background: #387669; min-width: 2px;}\n    scrollbar slider {background: #387669;}\n    \n    #bar, #status {background: #143539; border-top: 2px solid #f08b79; border-bottom: 2px solid #4cbeb0;}\n    #sidebar row {border-left: 5px solid #397e74; margin: 2px; background: #0d272c;}\n    #sidebar row:selected {background: #ff9d85; border-left-color: #72ffee;}\n    #sidebar row:hover {border-left-color: #ff9d85;}\n    #bar button {border: 1px solid #72d4c1; border-radius: 2px;}\n    .app-title {color: #91f4de; letter-spacing: 2px;}\n    \n    #sessions-scroll, #sessions-scroll undershoot, #sessions-scroll overshoot,\n    #sessions-scroll junction, #sessions-scroll scrollbar, #sessions-scroll scrollbar * {\n        background: transparent; border: none; box-shadow: none;\n        transition: none; padding: 0; margin: 0;\n    }\n    #sessions-scroll scrollbar {min-width: 10px; opacity: 0;}\n    #sessions-scroll scrollbar:hover, #sessions-scroll scrollbar.moving,\n    #sessions-scroll scrollbar:active {opacity: 1;}\n    #sessions-scroll scrollbar slider {\n        background: #387669; min-width: 8px; min-height: 32px; border-radius: 0;\n    }\n    #sessions-scroll scrollbar slider:hover, #sessions-scroll scrollbar slider:active {\n        background: #90d5c5;\n    }\n    ",
+  "ui_font": "Turret Road",
+  "ui_size": 16
+}
