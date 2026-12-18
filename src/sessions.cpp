@@ -165,9 +165,13 @@ void showRows() {
     auto image = homeDir / "themes" / (themeName + (idx ? "1" : "0") + ".png");
     if (fs::exists(image))
       pack(line, gtk_image_new_from_file(image.c_str()));
-    if (themeName == "Blade") {
+    if (themeName == "Blade" || themeName == "Acid Burn") {
       auto num = label((idx < 9 ? "0" : string()) + to_string(idx + 1));
       styleClass(num, "dim-label");
+      if (themeName == "Acid Burn") {
+        styleClass(num, "index");
+        gtk_widget_set_valign(num, GTK_ALIGN_START);
+      }
       pack(line, num);
     }
     ++idx;

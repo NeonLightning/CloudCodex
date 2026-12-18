@@ -1,5 +1,6 @@
 #include "../shortcuts.hpp"
 #include "terminal.hpp"
+#include "../contrast.hpp"
 enum Id {
   Hotkeys = 99,
   Brand = 100,
@@ -174,7 +175,22 @@ unique_ptr<Gdiplus::Bitmap> imageFor(wstring name) {
   if (!fs::exists(path))
     return {};
   auto pic = make_unique<Gdiplus::Bitmap>(path.c_str());
-  return pic->GetLastStatus() == Gdiplus::Ok ? move(pic) : nullptr;
+  if (pic->GetLastStatus() != Gdiplus::Ok)
+    return {};
+  int contrast = theme.value("art_contrast", 100);
+  if (contrast != 100 &&
+      (name.ends_with(L".screen") || name.ends_with(L".sidebar"))) {
+    Gdiplus::Rect area(0, 0, pic->GetWidth(), pic->GetHeight());
+    Gdiplus::BitmapData bits{};
+    if (pic->LockBits(&area,
+                      Gdiplus::ImageLockModeRead | Gdiplus::ImageLockModeWrite,
+                      PixelFormat32bppRGB, &bits) == Gdiplus::Ok) {
+      adjustContrast(static_cast<unsigned char *>(bits.Scan0), bits.Width,
+                     bits.Height, bits.Stride, contrast);
+      pic->UnlockBits(&bits);
+    }
+  }
+  return pic;
 }
 void imageDraw(HDC dc, Gdiplus::Bitmap *p, RECT r) {
   if (!p)
@@ -251,6 +267,8 @@ void populate() {
       continue;
     visible.push_back(j);
     auto line = (j.value("pinned", false) ? L"★  " : L"  ") + wide(t);
+    if (themeName == L"Acid Burn")
+      line = (visible.size() < 10 ? L"0" : L"") + to_wstring(visible.size()) + line;
     SendMessageW(ctl(Sessions), LB_ADDSTRING, 0, (LPARAM)line.c_str());
   }
 }
@@ -613,6 +631,7 @@ void action(int id) {
       themeName = next(themes.begin(), i)->first;
       config["theme"] = lower(utf(themeName));
       applyTheme();
+      populate();
       save();
     } else if (mode == Mode::Commands && i >= 0 && i < results.size()) {
       auto cmd = results[i].first;

@@ -224,7 +224,16 @@ void paintTerminal() {
   fill(dc, r, bg);
   if (wallpaper) {
     Gdiplus::Graphics g(dc);
-    g.DrawImage(wallpaper.get(), 0, 0, (int)r.right, (int)r.bottom);
+    if (themeName == L"Acid Burn") {
+      int w = wallpaper->GetWidth(), h = wallpaper->GetHeight();
+      double ratio = min(double(r.right) / w, double(r.bottom) / h);
+      w = int(w * ratio);
+      h = int(h * ratio);
+      g.DrawImage(wallpaper.get(), int(r.right - w) / 2, int(r.bottom - h) / 2, w, h);
+      Gdiplus::SolidBrush shade(Gdiplus::Color(194, 9, 7, 9));
+      g.FillRectangle(&shade, 0, 0, int(r.right), int(r.bottom));
+    } else
+      g.DrawImage(wallpaper.get(), 0, 0, (int)r.right, (int)r.bottom);
   }
   SetBkMode(dc, TRANSPARENT);
   VTermPos pos{};

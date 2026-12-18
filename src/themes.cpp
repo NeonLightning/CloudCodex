@@ -1,3 +1,4 @@
+#include "contrast.hpp"
 #include "ui.hpp"
 #include "acid.hpp"
 static map<string, cairo_surface_t *> images;
@@ -54,9 +55,17 @@ static gboolean draw(GtkWidget *w, cairo_t *c, gpointer data) {
                                                width * scale, height * scale);
     cairo_surface_set_device_scale(layer.surface, scale, scale);
     auto painter = cairo_create(layer.surface);
-    cairo_scale(painter, double(width) / iw, double(height) / ih);
+    bool logo = themeName == "Acid Burn" && key == "screen";
+    if (logo) {
+      cairo_set_source_rgb(painter, .035, .027, .035);
+      cairo_paint(painter);
+      double ratio = min(double(width) / iw, double(height) / ih);
+      cairo_translate(painter, (width - iw * ratio) / 2, (height - ih * ratio) / 2);
+      cairo_scale(painter, ratio, ratio);
+    } else
+      cairo_scale(painter, double(width) / iw, double(height) / ih);
     cairo_set_source_surface(painter, surface, 0, 0);
-    cairo_paint(painter);
+    cairo_paint_with_alpha(painter, logo ? .24 : 1.);
     cairo_destroy(painter);
   }
   cairo_set_source_surface(c, layer.surface, 0, 0);
@@ -78,9 +87,9 @@ static void paintMetal(cairo_t *c, acid::Frame &frame, int width, int height,
 
 static gboolean drawBar(GtkWidget *w, cairo_t *c, gpointer) {
   if (themeName == "Acid Burn") {
-    static acid::Frame bar;
+    static acid::Frame bar, rail;
     cairo_save(c);
-    paintMetal(c, bar, gtk_widget_get_allocated_width(w),
+    paintMetal(c, w == toolbar ? bar : rail, gtk_widget_get_allocated_width(w),
                gtk_widget_get_allocated_height(w), true);
     cairo_restore(c);
   }
@@ -103,7 +112,7 @@ static gboolean drawTrim(GtkWidget *w, cairo_t *c, gpointer) {
   cairo_clip(c);
   cairo_set_fill_rule(c, CAIRO_FILL_RULE_WINDING);
   static acid::Frame frame;
-  paintMetal(c,frame,width,height,false);
+  paintMetal(c, frame, width, height, false);
   cairo_restore(c);
   return false;
 }
@@ -185,6 +194,7 @@ void loadThemes() {
     ix++;
   }
   gtk_combo_box_set_active(GTK_COMBO_BOX(combo), sel);
+  g_signal_connect(sidebar, "draw", G_CALLBACK(drawBar), nullptr);
   g_signal_connect(toolbar,"draw",G_CALLBACK(drawBar),nullptr);
   g_signal_connect(motif, "draw", G_CALLBACK(draw), (gpointer) "bar");
   g_signal_connect(sidebar, "draw", G_CALLBACK(draw), (gpointer) "sidebar");
@@ -217,14 +227,25 @@ void applyTheme() {
       auto f = homeDir / "themes" / (themeName + "." + kind + ".png");
       if (fs::exists(f)) {
         auto s = cairo_image_surface_create_from_png(f.c_str());
-        if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS)
+        if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) {
+          int contrast = theme.value("art_contrast", 100);
+          if (contrast != 100 &&
+              cairo_image_surface_get_format(s) == CAIRO_FORMAT_RGB24) {
+            cairo_surface_flush(s);
+            adjustContrast(cairo_image_surface_get_data(s),
+                           cairo_image_surface_get_width(s),
+                           cairo_image_surface_get_height(s),
+                           cairo_image_surface_get_stride(s), contrast);
+            cairo_surface_mark_dirty(s);
+          }
           images[kind] = s;
-        else
+        } else
           cairo_surface_destroy(s);
       }
     }
     string cssData = str(theme, "css");
-    if (themeName == "Acid Burn") cssData += "#bar.titlebar {background: transparent;}";
+    if (themeName == "Acid Burn")
+      cssData += "#bar.titlebar {background: transparent;}";
     string face = str(theme, "ui_font", "monospace");
     cssData += "#sidebar row label, #bar button label, #sidebar entry, "
                "#sidebar button label, #status {font-family: '" +

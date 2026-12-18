@@ -12,6 +12,13 @@ static void acidTrim(HDC dc, int x, int width, int height) {
   Bitmap top(W, 48, W * 4, PixelFormat32bppRGB,
              reinterpret_cast<BYTE *>(bar.pixels.data()));
   g.DrawImage(&top, 0, 0, W, 48);
+  if (x == 285) {
+    static acid::Frame rail;
+    rail.render(x, height, true);
+    Bitmap panel(x, height, x * 4, PixelFormat32bppRGB,
+                 reinterpret_cast<BYTE *>(rail.pixels.data()));
+    g.DrawImage(&panel, 0, 48, x, height);
+  }
   static acid::Frame frame;
   frame.render(width, height);
   Bitmap rim(width, height, width * 4, PixelFormat32bppRGB,

@@ -6,7 +6,7 @@
 
 namespace acid {
 // Both renderers use the same packed RGB pixels. Only the rim gets shaded.
-constexpr int side = 57, cap = 23;
+constexpr int side = 31, cap = 13;
 struct Stop {
   double at;
   unsigned rgb;
@@ -56,12 +56,12 @@ struct Frame {
     for (int y = 0; y < h; ++y) {
       int v = std::min(y, h - 1 - y);
       // Fit full teeth between the corners, with small horizontal barbs.
-      double cycles = std::max(1., std::round((h - 2 * cap) / 14.));
+      double cycles = std::max(1., std::round((h - 2 * cap) / 11.));
       double phase =
           std::abs(std::remainder(
               (v - cap + .5) * cycles / std::max(1, h - 2 * cap), 1.)) *
           2;
-      double tooth = phase * 24;
+      double tooth = phase * 16;
       for (int x = 0; x < w; ++x) {
         int u = std::min(x, w - 1 - x);
         if (!toolbar && v >= cap && u >= side) {
@@ -69,31 +69,32 @@ struct Frame {
           continue;
         }
         double d = threshold(x, y);
-        unsigned rgb =
-            metal(double(x) / w, toolbar ? .14 * y / h : double(y) / h, d);
+        unsigned rgb = metal(
+            double(x) / w, toolbar && h <= 80 ? .14 * y / h : double(y) / h, d);
         double rim = u - std::max(0, cap - v) * .85;
         unsigned blue = mix(
             0x101f57, 0x264caf,
             std::floor((.5 + .4 * std::sin(y * .041 + x * .011)) * 3 + d) / 3);
         if (toolbar) {
-          if (u < w * .13 + (h - y) * 2 + 45 * (d - .5))
+          if (h > 80 ? u < 3 + 4 * (d - .5)
+                     : u < w * .13 + (h - y) * 2 + 45 * (d - .5))
             rgb = blue;
           if (v == 6 && u < w * .33 && x % 9 < 2)
             rgb = 0x252139;
         } else {
           // Dither across the sloped boundaries, including the subpixel tips.
-          if (rim < 22 - tooth * .74 + 11 * (d - .5))
+          if (rim < 11 - tooth * .55 + 6 * (d - .5))
             rgb = blue;
-          if (v >= cap && side - u <= tooth + 13 * (d - .5))
+          if (v >= cap && side - u <= tooth + 8 * (d - .5))
             rgb = 0x090709;
         }
         if (!toolbar && v < cap && u >= side - 8) {
           int dot = (u - side + 8) % 12;
-          if (v == cap - 11 || (v == cap - 10 && dot % 3 == 0) ||
-              v == cap - 3 || (v == cap - 4 && dot % 3 != 0) ||
+          if (v == cap - 9 || (v == cap - 8 && dot % 3 == 0) || v == cap - 3 ||
+              (v == cap - 4 && dot % 3 != 0) ||
               (v == cap - 2 && dot % 3 == 0) || (v == cap - 1 && dot > 1))
             rgb = 0x090709;
-          if ((v == cap - 15 || v == cap - 7) && dot < 2)
+          if ((v == cap - 12 || v == cap - 7) && dot < 2)
             rgb = 0x30283d;
         }
         pixels[size_t(y) * w + x] = rgb;
