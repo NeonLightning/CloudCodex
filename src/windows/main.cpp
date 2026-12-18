@@ -1,5 +1,6 @@
 #include "../shortcuts.hpp"
 #include "terminal.hpp"
+#include <commctrl.h>
 #include "../contrast.hpp"
 enum Id {
   Hotkeys = 99,
@@ -18,7 +19,7 @@ enum Id {
   Server,
   User,
   Password,
-  Project,
+  Project, ProjectLabel, SaveProject,
   Submit,
   Cancel,
   Title,
@@ -106,16 +107,16 @@ void layout(bool switching = false) {
   place(MaxWindow, W - 76, 10, 30, 28);
   place(CloseWindowId, W - 42, 10, 30, 28);
   if (mode == Mode::SignIn) {
-    int x = W / 2 - 215, y = max(12, H / 2 - 225);
+    int x = W / 2 - 215, y = max(12, H / 2 - 190);
     place(Title, x, y, 430, 38);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
       place(300 + i, x, y + 48 + i * 70, 430, 22);
       place(Server + i, x, y + 71 + i * 70, 430, 31);
     }
-    place(Hint, x, y + 330, 430, 58);
-    place(Submit, x + 282, y + 392, 148, 35);
+    place(Hint, x, y + 260, 430, 58);
+    place(Submit, x + 282, y + 322, 148, 35);
     if (authenticated)
-      place(Cancel, x, y + 392, 112, 35);
+      place(Cancel, x, y + 322, 112, 35);
   } else if (mode == Mode::Picker || mode == Mode::Commands) {
     bool pick = mode == Mode::Picker;
     int x = 32, y = 60;
@@ -127,10 +128,13 @@ void layout(bool switching = false) {
     place(List, x, pick ? y : y + 46, pick ? 240 : W - 64,
           H - (pick ? 155 : 230));
     if (pick) {
-      place(Preview, 294, 60, W - 326, H - 302);
-      place(Description, 294, H - 235, W - 326, 32);
-      place(FontPicker, 294, H - 200, 158, 34);
-      place(ResetFont, 465, H - 200, 165, 34);
+      place(Preview, 294, 60, W - 326, H - 346);
+      place(Description, 294, H - 279, W - 326, 32);
+      place(FontPicker, 294, H - 244, 158, 34);
+      place(ResetFont, 465, H - 244, 165, 34);
+      place(ProjectLabel, 294, H - 200, 168, 34);
+      place(Project, 466, H - 200, W - 600, 34);
+      place(SaveProject, W - 124, H - 200, 92, 34);
       place(UpdateCheck, 294, H - 154, 200, 34);
       place(UpdateStartup, 506, H - 154, 280, 34);
       place(UpdateStatus, 294, H - 111, W - 326, 46);
@@ -434,6 +438,18 @@ void checkUpdates() {
   }).detach();
 }
 
+void loadSkills() {
+  auto path = field(config, "project");
+  skills = J::array();
+  string url = "/api/providers/codex/skills";
+  if (!path.empty())
+    url += "?workspacePath=" + escape(path);
+  api(url, [path](J d) {
+    if (field(config, "project") == path)
+      skills = d.at("skills");
+  });
+}
+
 void connected() {
   static bool firstConnection = true;
   if (firstConnection && updates::enabled(config))
@@ -445,20 +461,16 @@ void connected() {
   put(Password, L"");
   sessions.clear();
   populate();
-  skills = J::array();
   showMode(Mode::Shell, 999);
   refresh();
-  api("/api/providers/codex/skills?workspacePath=" +
-          escape(field(config, "project")),
-      [](J d) { skills = d.at("skills"); });
+  loadSkills();
   openShell(true);
 }
 void login() {
   put(Server, wide(field(config, "url")));
   put(User, wide(field(config, "username")));
-  put(Project, wide(field(config, "project")));
   put(Password, L"");
-  put(Hint, L"Enter the project path on the CloudCLI server.");
+  put(Hint, L"");
   showMode(Mode::SignIn, text(Server).empty() ? Server
                          : text(User).empty() ? User
                                               : Password);
@@ -467,13 +479,13 @@ void submit() {
   if (busy)
     return;
   string url = utf(text(Server)), user = utf(text(User)),
-         pw = utf(text(Password)), project = utf(text(Project));
+         pw = utf(text(Password));
   while (url.ends_with('/'))
     url.pop_back();
   if (url.empty() || url.find_first_of("?#") != string::npos || user.empty() ||
-      pw.empty() || !project.starts_with("/")) {
+      pw.empty()) {
     put(Hint,
-        L"Enter a server URL, username, password and absolute project path.");
+        L"Enter a server URL, username and password.");
     return;
   }
   busy = true;
@@ -498,7 +510,7 @@ void submit() {
         config.erase("api_key");
         config["username"] = user;
         config["url"] = url;
-        config["project"] = project;
+        config["project"] = cloudcli::loginDirectory(old, url, user);
         config["auth_token"] = token;
         try {
           save();
@@ -546,6 +558,7 @@ void display() {
 void picker() {
   put(PanelTitle, L"Settings");
   put(Login, authenticated ? L"Sign out" : L"Sign in");
+  put(Project, wide(field(config, "project")));
   put(Apply, L"Apply theme");
   SendMessageW(ctl(List), LB_RESETCONTENT, 0, 0);
   for (auto &[name, t] : themes)
@@ -598,6 +611,29 @@ void action(int id) {
   case Help:
     help();
     break;
+  case SaveProject: {
+    auto path = utf(text(Project));
+    if (!cloudcli::validDirectory(path)) {
+      MessageBoxW(mainWin, L"Use an absolute server path beginning with / or leave it blank for the server default.",
+                  L"Starting directory", MB_ICONWARNING);
+      SetFocus(ctl(Project));
+      return;
+    }
+    auto previous = field(config, "project");
+    if (previous == path)
+      return;
+    config["project"] = path;
+    try {
+      save();
+    } catch (...) {
+      config["project"] = previous;
+      throw;
+    }
+    EnableWindow(ctl(SaveProject), FALSE);
+    SetFocus(ctl(Project));
+    loadSkills();
+    break;
+  }
   case UpdateCheck:
     checkUpdates();
     break;
@@ -752,12 +788,15 @@ void initialize() {
       SS_CENTERIMAGE);
   int n = 0;
   for (auto name :
-       {L"Server URL", L"Username", L"Password", L"Project path on server"})
+       {L"Server URL", L"Username", L"Password"})
     add(300 + n++, L"STATIC", name);
   edit(Server);
   edit(User);
   edit(Password, ES_PASSWORD);
+  add(ProjectLabel, L"STATIC", L"Starting directory", SS_CENTERIMAGE);
   edit(Project);
+  SendMessageW(ctl(Project), EM_SETCUEBANNER, TRUE, (LPARAM)L"Server default");
+  button(SaveProject, L"Save");
   button(Submit, L"Sign in");
   button(Cancel, L"Cancel");
   add(Hint, L"STATIC", L"");
@@ -795,7 +834,9 @@ bool shortcut(MSG &m) {
     }
     if (k == VK_RETURN) {
       int id = GetDlgCtrlID(GetFocus());
-      if (mode == Mode::Picker && (id == Login || id == UpdateCheck ||
+      if (mode == Mode::Picker && (id == Project || id == SaveProject))
+        action(SaveProject);
+      else if (mode == Mode::Picker && (id == Login || id == UpdateCheck ||
                                    id == UpdateStartup || id == ReleasePage))
         action(id);
       else
@@ -881,7 +922,9 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
         int i = SendMessageW(ctl(Sessions), LB_GETCURSEL, 0, 0);
         if (i >= 0 && i < visible.size())
           openId(field(visible[i], "sessionId"));
-      } else if (id == Search && evt == EN_CHANGE)
+      } else if (id == Project && evt == EN_CHANGE)
+        EnableWindow(ctl(SaveProject), utf(text(Project)) != field(config, "project"));
+      else if (id == Search && evt == EN_CHANGE)
         populate();
       else if (id == Query && evt == EN_CHANGE)
         filter();

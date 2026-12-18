@@ -1,5 +1,5 @@
 #include "client.hpp"
-#include "updates.hpp"
+#include "protocol.hpp"
 #include <fontconfig/fontconfig.h>
 
 bool login() {
@@ -27,8 +27,7 @@ bool login() {
     return e;
   };
   auto url = field("CloudCLI server URL", "url"),
-       user = field("Username", "username"), pw = field("Password", ""),
-       project = field("Project path on the server", "project");
+       user = field("Username", "username"), pw = field("Password", "");
   gtk_entry_set_visibility(GTK_ENTRY(pw), false);
   gtk_entry_set_input_purpose(GTK_ENTRY(pw), GTK_INPUT_PURPOSE_PASSWORD);
   auto err = label("");
@@ -52,9 +51,8 @@ bool login() {
           g_uri_get_query(uri) || g_uri_get_fragment(uri) ||
           !(address.starts_with("https://") || address.starts_with("http://")))
         throw runtime_error("Enter a valid http:// or https:// address.");
-      if (text(user).empty() || text(pw).empty() ||
-          !text(project).starts_with("/"))
-        throw runtime_error("Enter credentials and an absolute project path.");
+      if (text(user).empty() || text(pw).empty())
+        throw runtime_error("Enter your username and password.");
       if (address.starts_with("http://") &&
           string(g_uri_get_host(uri)) != "localhost" &&
           string(g_uri_get_host(uri)) != "127.0.0.1") {
@@ -72,7 +70,7 @@ bool login() {
                   {{"username", text(user)}, {"password", text(pw)}}, false);
       gtk_entry_set_text(GTK_ENTRY(pw), "");
       gtk_label_set_text(GTK_LABEL(err), "Signing in…");
-      for (auto field : {url, user, pw, project})
+      for (auto field : {url, user, pw})
         gtk_widget_set_sensitive(field, false);
       gtk_dialog_set_response_sensitive(GTK_DIALOG(d), GTK_RESPONSE_OK, false);
       g_autoptr(GCancellable) cancel = g_cancellable_new();
@@ -106,7 +104,7 @@ bool login() {
         g_clear_error(&result.error);
         break;
       }
-      for (auto field : {url, user, pw, project})
+      for (auto field : {url, user, pw})
         gtk_widget_set_sensitive(field, true);
       gtk_dialog_set_response_sensitive(GTK_DIALOG(d), GTK_RESPONSE_OK, true);
       g_autoptr(GBytes) bytes = result.bytes;
@@ -116,7 +114,7 @@ bool login() {
       auto old = config;
       config = {{"url", address},
                 {"username", text(user)},
-                {"project", text(project)},
+                {"project", cloudcli::loginDirectory(old, address, text(user))},
                 {"theme", str(old, "theme", "terminal 80")},
                 {"auth_token", r["token"]}};
       config["show_sessions"] = old.value("show_sessions", true);
@@ -179,7 +177,7 @@ int main(int argc, char **argv) {
       FcConfigAppFontAddDir(nullptr, (const FcChar8 *)fonts.c_str());
     gtk_init(&argc, &argv);
     bool signin = str(config, "auth_token").empty() ||
-                  str(config, "url").empty() || str(config, "project").empty();
+                  str(config, "url").empty();
     for (int i = 1; i < argc; i++) {
       string arg = argv[i];
       if (arg == "--login")

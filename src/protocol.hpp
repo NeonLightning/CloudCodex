@@ -11,12 +11,22 @@ inline nlohmann::json signedOutConfig(const nlohmann::json &config) {
   return prefs;
 }
 
+inline bool validDirectory(const std::string &path) {
+  return path.empty() || path.starts_with("/");
+}
+
+inline std::string loginDirectory(const nlohmann::json &old,
+                                  const std::string &url, const std::string &user) {
+  if (old.value("url", url) != url || old.value("username", user) != user)
+    return {};
+  return old.value("project", "");
+}
+
 inline nlohmann::json initialize(const std::string &project,
                                  const std::string &sid, bool plain,
                                  bool restart, int cols, int rows, bool light) {
-  return {
+  nlohmann::json msg = {
       {"type", "init"},
-      {"projectPath", project},
       {"sessionId", sid.empty() ? (plain ? "plain-shell" : "new-codex") : sid},
       {"hasSession", !sid.empty() && !plain},
       {"provider", plain ? "plain-shell" : "codex"},
@@ -26,5 +36,8 @@ inline nlohmann::json initialize(const std::string &project,
       {"rows", rows},
       {"colorScheme", light ? "light" : "dark"},
       {"forceRestart", restart}};
+  if (!project.empty())
+    msg["projectPath"] = project;
+  return msg;
 }
 } // namespace cloudcli

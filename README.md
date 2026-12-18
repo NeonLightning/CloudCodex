@@ -2,7 +2,7 @@
 
 CloudCodex is a desktop terminal for CloudCLI. Browse saved sessions, open Codex, or run Bash in a project on your server. The client runs on Linux and Windows without Python.
 
-**You need a running CloudCLI server**, a CloudCLI account, and a project directory on the server. Codex also needs to be installed and signed in on that server.
+**You need a running CloudCLI server** and a CloudCLI account. Codex also needs to be installed and signed in on that server.
 
 [Browse the theme gallery](THEMES.md)
 
@@ -36,8 +36,10 @@ Sign in on first launch. The AppImage stores settings separately from the extrac
 
 1. Extract the entire archive into a private folder you can write to. Keep `themes/` and `config.json` beside the executable.
 2. Run `./cloudcodex` on Linux or double-click `cloudcodex.exe` on Windows.
-3. Enter your CloudCLI server URL, username, password, and the absolute path to your project **on the server**, such as `/srv/projects/example`. Use HTTPS for remote connections.
+3. Enter your CloudCLI server URL, username and password. Use HTTPS for remote connections.
 4. Choose **New Codex**, **Bash**, or a saved session from the sidebar.
+
+New Codex and Bash sessions start in the CloudCLI server’s working directory by default. To choose a different folder, enter an absolute path on the server such as `/srv/projects/example` under **Settings → Starting directory** and select **Save**. Clear the field and save to restore the server default. Existing sessions keep their own directories.
 
 **Before reopening a session**, let any running task finish. Reopening the saved conversation starts a fresh Codex process and can interrupt work in the previous one.
 

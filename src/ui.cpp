@@ -7,8 +7,15 @@ void bindSessions();
 static J skills = J::array();
 void loadSkills() {
   skills = J::array();
-  get("/api/providers/codex/skills?workspacePath=" + escape(project()),
-      [](J d) { skills = d.at("skills"); });
+  auto path = project();
+  skills = J::array();
+  string url = "/api/providers/codex/skills";
+  if (!path.empty())
+    url += "?workspacePath=" + escape(path);
+  get(url, [path](J d) {
+    if (project() == path)
+      skills = d.at("skills");
+  });
 }
 static GtkWidget *dialog(const char *title, int width, int height) {
   auto d = gtk_dialog_new_with_buttons(title, GTK_WINDOW(win), GTK_DIALOG_MODAL,
@@ -176,6 +183,46 @@ void checkUpdates() {
       nullptr);
 }
 
+void addDirectory(GtkWidget *content) {
+  auto row = box(false, 10);
+  pack(content, row);
+  pack(row, label("Starting directory"));
+  auto entry = gtk_entry_new();
+  gtk_entry_set_text(GTK_ENTRY(entry), project().c_str());
+  gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "Server default");
+  gtk_widget_set_tooltip_text(entry, "Absolute server path for new Codex and Bash sessions. Leave blank for the server default.");
+  pack(row, entry, true);
+  auto apply = gtk_button_new_with_label("Save");
+  pack(row, apply);
+  auto validate = [=] {
+    auto path = text(entry);
+    bool valid = cloudcli::validDirectory(path);
+    gtk_entry_set_icon_from_icon_name(GTK_ENTRY(entry), GTK_ENTRY_ICON_SECONDARY,
+                                      valid ? nullptr : "dialog-warning-symbolic");
+    gtk_entry_set_icon_tooltip_text(GTK_ENTRY(entry), GTK_ENTRY_ICON_SECONDARY,
+                                    "Use an absolute server path beginning with /");
+    gtk_widget_set_sensitive(apply, valid && path != project());
+  };
+  action(entry, "changed", validate);
+  auto commit = [=] {
+    if (!gtk_widget_get_sensitive(apply))
+      return;
+    auto previous = project();
+    config["project"] = text(entry);
+    try {
+      save();
+    } catch (...) {
+      config["project"] = previous;
+      throw;
+    }
+    validate();
+    loadSkills();
+  };
+  action(apply, "clicked", commit);
+  action(entry, "activate", commit);
+  validate();
+}
+
 void addUpdates(GtkWidget *content) {
   auto row = box(false, 12);
   pack(content, row);
@@ -305,8 +352,10 @@ static void settings(bool picker, bool focusAccount = false) {
   pack(row, reset);
   pack(row, font);
   pack(b, row);
-  if (!picker)
+  if (!picker) {
+    addDirectory(b);
     addUpdates(b);
+  }
   action(reset, "toggled", [=] {
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(reset)))
       config.erase("font");
