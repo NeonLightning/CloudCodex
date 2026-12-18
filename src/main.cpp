@@ -1,8 +1,10 @@
 #include "client.hpp"
+#include "hermes.hpp"
+#include "logins.hpp"
 #include "protocol.hpp"
 #include <fontconfig/fontconfig.h>
 
-bool login() {
+bool login(bool *local) {
   auto d = gtk_dialog_new_with_buttons(
       "CloudCodex — CloudCLI sign in", win ? GTK_WINDOW(win) : nullptr,
       GTK_DIALOG_MODAL, "Cancel", GTK_RESPONSE_CANCEL, "Sign in",
@@ -26,22 +28,93 @@ bool login() {
     pack(b, e);
     return e;
   };
+  auto saved = logins::list(config);
+  auto picker = gtk_combo_box_text_new();
+  pack(b, label("Saved logins"));
+  pack(b, picker);
+  gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(picker),
+                                 "New CloudCLI login");
+  for (const auto &row : saved)
+    gtk_combo_box_text_append_text(
+        GTK_COMBO_BOX_TEXT(picker),
+        (str(row, "username") + "  ·  " + str(row, "url")).c_str());
   auto url = field("CloudCLI server URL", "url"),
        user = field("Username", "username"), pw = field("Password", "");
   gtk_entry_set_visibility(GTK_ENTRY(pw), false);
   gtk_entry_set_input_purpose(GTK_ENTRY(pw), GTK_INPUT_PURPOSE_PASSWORD);
+  auto forget = button(b, "Forget saved login", [d] {
+    gtk_dialog_response(GTK_DIALOG(d), GTK_RESPONSE_REJECT);
+  });
   auto err = label("");
+  auto choice = [picker] {
+    return gtk_combo_box_get_active(GTK_COMBO_BOX(picker)) - 1;
+  };
+  action(picker, "changed", [&, choice] {
+    int i = choice();
+    bool known = i >= 0;
+    gtk_entry_set_text(GTK_ENTRY(url),
+                       known ? str(saved[i], "url").c_str() : "");
+    gtk_entry_set_text(GTK_ENTRY(user),
+                       known ? str(saved[i], "username").c_str() : "");
+    gtk_entry_set_text(GTK_ENTRY(pw), "");
+    gtk_entry_set_placeholder_text(
+        GTK_ENTRY(pw), known ? "Leave blank to use saved login" : "");
+    gtk_widget_set_sensitive(
+        forget, known && (i != 0 || str(config, "auth_token").empty()));
+    gtk_label_set_text(GTK_LABEL(err), "");
+  });
+  gtk_combo_box_set_active(GTK_COMBO_BOX(picker), saved.empty() ? 0 : 1);
+  if (saved.empty()) {
+    gtk_entry_set_text(GTK_ENTRY(url), str(config, "url").c_str());
+    gtk_entry_set_text(GTK_ENTRY(user), str(config, "username").c_str());
+  }
+  if (win)
+    pack(b, label("Switching accounts replaces the CloudCLI terminal."));
   gtk_label_set_max_width_chars(GTK_LABEL(err), 44);
   gtk_label_set_line_wrap(GTK_LABEL(err), true);
   pack(b, err);
+  GtkWidget *profiles = nullptr;
+  if (local && !hermes::executable().empty()) {
+    profiles = gtk_combo_box_text_new();
+    pack(b, label("Local Hermes profile"));
+    pack(b, profiles);
+    for (const auto &name : hermes::profiles())
+      gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(profiles), name.c_str(),
+                                name.c_str());
+    gtk_combo_box_set_active_id(GTK_COMBO_BOX(profiles),
+                                hermes::activeProfile().c_str());
+    gtk_dialog_add_button(GTK_DIALOG(d), "Local Hermes", GTK_RESPONSE_APPLY);
+  }
   gtk_dialog_set_default_response(GTK_DIALOG(d), GTK_RESPONSE_OK);
   gtk_widget_show_all(d);
   gtk_widget_grab_focus(text(url).empty()    ? url
                         : text(user).empty() ? user
                                              : pw);
   bool ok = false;
-  while (gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_OK) {
+  int response;
+  while (true) {
+    response = gtk_dialog_run(GTK_DIALOG(d));
+    if (response != GTK_RESPONSE_OK && response != GTK_RESPONSE_REJECT)
+      break;
     try {
+      int i = choice();
+      if (response == GTK_RESPONSE_REJECT) {
+        int index = i - (str(config, "auth_token").empty() ? 0 : 1);
+        if (index < 0)
+          continue;
+        auto old = config;
+        config.at("saved_logins").erase(size_t(index));
+        try {
+          save();
+        } catch (...) {
+          config = old;
+          throw;
+        }
+        gtk_combo_box_set_active(GTK_COMBO_BOX(picker), 0);
+        gtk_combo_box_text_remove(GTK_COMBO_BOX_TEXT(picker), i + 1);
+        saved.erase(size_t(i));
+        continue;
+      }
       auto address = text(url);
       while (!address.empty() && address.back() == '/')
         address.pop_back();
@@ -51,7 +124,9 @@ bool login() {
           g_uri_get_query(uri) || g_uri_get_fragment(uri) ||
           !(address.starts_with("https://") || address.starts_with("http://")))
         throw runtime_error("Enter a valid http:// or https:// address.");
-      if (text(user).empty() || text(pw).empty())
+      bool reuse = i >= 0 && text(pw).empty() &&
+                   logins::matches(saved[i], address, text(user));
+      if (text(user).empty() || (!reuse && text(pw).empty()))
         throw runtime_error("Enter your username and password.");
       if (address.starts_with("http://") &&
           string(g_uri_get_host(uri)) != "localhost" &&
@@ -66,12 +141,21 @@ bool login() {
           continue;
       }
       g_autoptr(SoupMessage) msg =
-          request("POST", address + "/api/auth/login",
-                  {{"username", text(user)}, {"password", text(pw)}}, false);
+          reuse ? request("POST", address + "/api/auth/refresh", J::object(),
+                          false)
+                : request("POST", address + "/api/auth/login",
+                          {{"username", text(user)}, {"password", text(pw)}},
+                          false);
+      if (reuse)
+        soup_message_headers_replace(
+            soup_message_get_request_headers(msg), "Authorization",
+            ("Bearer " + str(saved[i], "auth_token")).c_str());
       gtk_entry_set_text(GTK_ENTRY(pw), "");
       gtk_label_set_text(GTK_LABEL(err), "Signing in…");
-      for (auto field : {url, user, pw})
+      for (auto field : {url, user, pw, picker, forget})
         gtk_widget_set_sensitive(field, false);
+      gtk_dialog_set_response_sensitive(GTK_DIALOG(d), GTK_RESPONSE_APPLY,
+                                        false);
       gtk_dialog_set_response_sensitive(GTK_DIALOG(d), GTK_RESPONSE_OK, false);
       g_autoptr(GCancellable) cancel = g_cancellable_new();
       struct Result {
@@ -104,30 +188,26 @@ bool login() {
         g_clear_error(&result.error);
         break;
       }
-      for (auto field : {url, user, pw})
+      for (auto field : {url, user, pw, picker, forget})
         gtk_widget_set_sensitive(field, true);
+      gtk_widget_set_sensitive(
+          forget, i >= 0 && (i != 0 || str(config, "auth_token").empty()));
+      gtk_dialog_set_response_sensitive(GTK_DIALOG(d), GTK_RESPONSE_APPLY,
+                                        true);
       gtk_dialog_set_response_sensitive(GTK_DIALOG(d), GTK_RESPONSE_OK, true);
       g_autoptr(GBytes) bytes = result.bytes;
       auto r = decode(msg, bytes, result.error);
       if (str(r, "token").empty())
         throw runtime_error("No login token received.");
       auto old = config;
-      config = {{"url", address},
-                {"username", text(user)},
-                {"project", cloudcli::loginDirectory(old, address, text(user))},
-                {"theme", str(old, "theme", "terminal 80")},
-                {"auth_token", r["token"]}};
-      config["show_sessions"] = old.value("show_sessions", true);
-      if (old.contains(updates::preference))
-        config[updates::preference] = old[updates::preference];
-      if (old.contains("font"))
-        config["font"] = old["font"];
+      config = logins::activate(old, address, text(user), str(r, "token"));
       try {
         save();
       } catch (...) {
         config = old;
         throw;
       }
+      unread::active.clear();
       ++account;
       ok = true;
       break;
@@ -136,6 +216,12 @@ bool login() {
       gtk_entry_set_text(GTK_ENTRY(pw), "");
       gtk_widget_grab_focus(pw);
     }
+  }
+  if (!ok && profiles && response == GTK_RESPONSE_APPLY) {
+    if (auto id = gtk_combo_box_get_active_id(GTK_COMBO_BOX(profiles)))
+      hermes::profile = id;
+    *local = true;
+    ok = true;
   }
   gtk_widget_destroy(d);
   return ok;
@@ -176,19 +262,25 @@ int main(int argc, char **argv) {
     if (fs::exists(fonts))
       FcConfigAppFontAddDir(nullptr, (const FcChar8 *)fonts.c_str());
     gtk_init(&argc, &argv);
-    bool signin = str(config, "auth_token").empty() ||
-                  str(config, "url").empty();
+    bool signin =
+        str(config, "auth_token").empty() || str(config, "url").empty();
     for (int i = 1; i < argc; i++) {
       string arg = argv[i];
-      if (arg == "--login")
+      if (arg == "--hermes") {
+        if (hermes::executable().empty())
+          throw runtime_error("Hermes not found in PATH or ~/.local/bin");
+        hermes::selected = true;
+      } else if (arg == "--login")
         signin = true;
       else if (arg == "--project" && i + 1 < argc)
         config["project"] = argv[++i];
       else {
-        cout << "cloudcodex [--login] [--project PATH]" << endl;
+        cout << "cloudcodex [--login | --hermes] [--project PATH]" << endl;
         return 0;
       }
     }
+    if (hermes::selected)
+      return desktop();
     if (!signin) {
       try {
         auto token = str(config, "auth_token");
@@ -213,7 +305,7 @@ int main(int argc, char **argv) {
         signin = true;
       }
     }
-    if (signin && !login())
+    if (signin && !login(&hermes::selected))
       return 0;
     if (!signin && argc > 1)
       save();

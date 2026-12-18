@@ -1,7 +1,8 @@
+#include "../contrast.hpp"
+#include "../logins.hpp"
 #include "../shortcuts.hpp"
 #include "terminal.hpp"
 #include <commctrl.h>
-#include "../contrast.hpp"
 enum Id {
   Hotkeys = 99,
   Brand = 100,
@@ -19,7 +20,9 @@ enum Id {
   Server,
   User,
   Password,
-  Project, ProjectLabel, SaveProject,
+  Project,
+  ProjectLabel,
+  SaveProject,
   Submit,
   Cancel,
   Title,
@@ -34,8 +37,21 @@ enum Id {
   Draft,
   Preview,
   Description,
-  UpdateCheck, UpdateStartup, UpdateStatus, ReleasePage,
-  MinWindow, MaxWindow, CloseWindowId
+  UpdateCheck,
+  UpdateStartup,
+  UpdateStatus,
+  ReleasePage,
+  CodexTab,
+  HermesTab,
+  Accounts,
+  Saved,
+  Forget,
+  Profiles,
+  Local,
+  Setup,
+  MinWindow,
+  MaxWindow,
+  CloseWindowId
 };
 enum class Mode { Shell, SignIn, Picker, Commands, Compose, Rename };
 Mode mode = Mode::Shell;
@@ -47,6 +63,9 @@ vector<pair<string, string>> commands, results;
 J skills = J::array();
 string renameId;
 unsigned revision = 0;
+bool hasHermes = false;
+vector<string> profileNames;
+J saved;
 bool authenticated = false, busy = false;
 HBRUSH brush;
 unique_ptr<Gdiplus::Bitmap> preview, bar, side;
@@ -107,7 +126,9 @@ void layout(bool switching = false) {
   place(MaxWindow, W - 76, 10, 30, 28);
   place(CloseWindowId, W - 42, 10, 30, 28);
   if (mode == Mode::SignIn) {
-    int x = W / 2 - 215, y = max(12, H / 2 - 190);
+    int x = W / 2 - 215, y = max(56, H / 2 - 168);
+    place(Saved, x, y - 38, 302, 240);
+    place(Forget, x + 308, y - 38, 122, 32);
     place(Title, x, y, 430, 38);
     for (int i = 0; i < 3; i++) {
       place(300 + i, x, y + 48 + i * 70, 430, 22);
@@ -115,14 +136,21 @@ void layout(bool switching = false) {
     }
     place(Hint, x, y + 260, 430, 58);
     place(Submit, x + 282, y + 322, 148, 35);
-    if (authenticated)
+    if (hasHermes) {
+      place(Profiles, x, y + 374, 196, 210);
+      place(Local, x + 202, y + 374, 110, 32);
+      place(Setup, x + 318, y + 374, 112, 32);
+    }
+    if (authenticated || hermes::selected || hermes::running)
       place(Cancel, x, y + 322, 112, 35);
   } else if (mode == Mode::Picker || mode == Mode::Commands) {
     bool pick = mode == Mode::Picker;
     int x = 32, y = 60;
-    place(PanelTitle, x, 20, W - (pick ? 350 : 190), 30);
-    if (pick)
+    place(PanelTitle, x, 20, W - (pick ? 480 : 190), 30);
+    if (pick) {
+      place(Accounts, W - 435, 12, 154, 36);
       place(Login, W - 272, 12, 140, 36);
+    }
     if (!pick)
       place(Query, x, y, W - 64, 34);
     place(List, x, pick ? y : y + 46, pick ? 240 : W - 64,
@@ -153,11 +181,17 @@ void layout(bool switching = false) {
     int x = show ? 285 : 22;
     place(Hotkeys, 10, 11, 26, 26);
     place(Brand, 39, 10, 148, 30);
+    place(CodexTab, 190, 7, 78, 34);
+    if (hasHermes)
+      place(HermesTab, 269, 7, 83, 34);
+    put(Help, W < 960 ? L"Tools" : L"Commands && Skills");
     int right = W - 124;
     for (auto [id, size] : vector<pair<int, int>>{{Settings, 100},
-                                                  {Help, 165},
+                                                  {Help, W < 960 ? 86 : 165},
                                                   {Bash, 72},
                                                   {New, 109}}) {
+      if (id == Bash && hermes::selected)
+        continue;
       right -= size;
       place(id, right, 7, size, 34);
       right -= 6;
@@ -279,10 +313,12 @@ void populate() {
       continue;
     visible.push_back(j);
     auto line = (j.value("pinned", false) ? L"★  " : L"  ") + wide(t);
-    if (unread::marked(config, field(j, "sessionId"), field(j, "lastActivity")))
+    if (!hermes::selected &&
+        unread::marked(config, field(j, "sessionId"), field(j, "lastActivity")))
       line = L"* " + line;
     if (themeName == L"Acid Burn")
-      line = (visible.size() < 10 ? L"0" : L"") + to_wstring(visible.size()) + line;
+      line = (visible.size() < 10 ? L"0" : L"") + to_wstring(visible.size()) +
+             line;
     SendMessageW(ctl(Sessions), LB_ADDSTRING, 0, (LPARAM)line.c_str());
   }
 }
@@ -339,6 +375,14 @@ void page(shared_ptr<Load> group, size_t start) {
   });
 }
 void refresh() {
+  if (hermes::selected) {
+    ++revision;
+    sessions.clear();
+    populate();
+    sessions = hermes::sessions();
+    populate();
+    return;
+  }
   auto group = make_shared<Load>();
   group->gen = ++revision;
   page(group, 0);
@@ -347,10 +391,24 @@ void refresh() {
     group->publish();
   });
 }
+bool replaceLocal() {
+  return !hermes::running ||
+         MessageBoxW(
+             mainWin,
+             L"Replace the running Hermes terminal? This can interrupt a task.",
+             L"Hermes", MB_YESNO | MB_DEFBUTTON2) == IDYES;
+}
 void openId(string id) {
+  if (hermes::selected) {
+    if (replaceLocal())
+      openLocal(id);
+    return;
+  }
   status("OPENING SESSION");
-  api(base + escape(id),
-      [id](J j) { openShell(false, id, j.at("project").at("path")); });
+  api(base + escape(id), [id](J j) {
+    if (!hermes::selected)
+      openShell(false, id, j.at("project").at("path"));
+  });
 }
 void sessionMenu(POINT pt) {
   ScreenToClient(ctl(Sessions), &pt);
@@ -363,6 +421,19 @@ void sessionMenu(POINT pt) {
   auto sid = field(j, "sessionId"), path = base + escape(sid);
   bool pinned = j.value("pinned", false);
   HMENU m = CreatePopupMenu();
+  if (hermes::selected) {
+    AppendMenuW(m, MF_STRING, 1, L"Resume in Hermes");
+    AppendMenuW(m, MF_STRING, 2, L"Copy Hermes session ID");
+    ClientToScreen(ctl(Sessions), &pt);
+    int choice =
+        TrackPopupMenu(m, TPM_RETURNCMD, pt.x, pt.y, 0, mainWin, nullptr);
+    DestroyMenu(m);
+    if (choice == 1)
+      openId(sid);
+    if (choice == 2)
+      copyText(wide(sid));
+    return;
+  }
   int n = 0;
   for (auto s :
        {pinned ? L"Unpin" : L"Pin to top", L"Rename", L"Copy Codex session ID",
@@ -407,8 +478,9 @@ void renderUpdates() {
   put(Settings, updateState.result.newer ? L"Settings ↑" : L"Settings");
   put(UpdateStatus, wide(updateState.label()));
   put(UpdateStartup, updates::enabled(config) ? L"Check on startup: On"
-                                             : L"Check on startup: Off");
-  put(UpdateCheck, updateState.checking ? L"Checking..." : L"Check for updates");
+                                              : L"Check on startup: Off");
+  put(UpdateCheck,
+      updateState.checking ? L"Checking..." : L"Check for updates");
   EnableWindow(ctl(UpdateCheck), !updateState.checking);
   if (mode == Mode::Picker) {
     if (updateState.result.newer)
@@ -450,6 +522,26 @@ void loadSkills() {
   });
 }
 
+void changeTab(bool local) {
+  if (local != hermes::selected) {
+    if (local)
+      viewSession({});
+    exchangeScreens();
+    hermes::selected = local;
+    if (!local)
+      viewSession(cloudId);
+  }
+  ++revision;
+  sessions.clear();
+  put(Search, L"");
+  populate();
+  put(New, local ? L"New Hermes" : L"New Codex");
+  showMode(Mode::Shell, 999);
+  applyPalette();
+  status(local ? (hermes::running ? "LOCAL HERMES · " + hermes::profile
+                                  : "Hermes · choose New Hermes")
+               : cloudLabel);
+}
 void connected() {
   static bool firstConnection = true;
   if (firstConnection && updates::enabled(config))
@@ -459,18 +551,53 @@ void connected() {
   busy = false;
   EnableWindow(ctl(Submit), true);
   put(Password, L"");
-  sessions.clear();
-  populate();
-  showMode(Mode::Shell, 999);
+  cloudId.clear();
+  changeTab(false);
   refresh();
   loadSkills();
   openShell(true);
 }
-void login() {
-  put(Server, wide(field(config, "url")));
-  put(User, wide(field(config, "username")));
+int savedIndex() {
+  return int(SendMessageW(ctl(Saved), CB_GETCURSEL, 0, 0)) - 1;
+}
+void selectLogin() {
+  int i = savedIndex();
+  bool known = i >= 0 && i < int(saved.size());
+  put(Server, known ? wide(field(saved[i], "url")) : L"");
+  put(User, known ? wide(field(saved[i], "username")) : L"");
   put(Password, L"");
-  put(Hint, L"");
+  EnableWindow(ctl(Forget),
+               known && (i > 0 || field(config, "auth_token").empty()));
+  put(Hint, known ? L"Leave the password blank to use this login. Signing in "
+                    L"replaces the CloudCLI terminal."
+                  : L"Enter your CloudCLI account details.");
+}
+void login() {
+  saved = logins::list(config);
+  SendMessageW(ctl(Saved), CB_RESETCONTENT, 0, 0);
+  SendMessageW(ctl(Saved), CB_ADDSTRING, 0, (LPARAM)L"New CloudCLI login");
+  for (auto &j : saved) {
+    auto name = wide(field(j, "username") + " · " + field(j, "url"));
+    SendMessageW(ctl(Saved), CB_ADDSTRING, 0, (LPARAM)name.c_str());
+  }
+  SendMessageW(ctl(Saved), CB_SETCURSEL, saved.empty() ? 0 : 1, 0);
+  selectLogin();
+  if (hasHermes) {
+    SendMessageW(ctl(Profiles), CB_RESETCONTENT, 0, 0);
+    profileNames = hermes::profiles();
+    for (auto &name : profileNames) {
+      auto line = L"Hermes · " + wide(name);
+      auto ix =
+          SendMessageW(ctl(Profiles), CB_ADDSTRING, 0, (LPARAM)line.c_str());
+      if (name == hermes::profile)
+        SendMessageW(ctl(Profiles), CB_SETCURSEL, ix, 0);
+    }
+  }
+  if (saved.empty()) {
+    put(Server, wide(field(config, "url")));
+    put(User, wide(field(config, "username")));
+    put(Password, L"");
+  }
   showMode(Mode::SignIn, text(Server).empty() ? Server
                          : text(User).empty() ? User
                                               : Password);
@@ -482,10 +609,14 @@ void submit() {
          pw = utf(text(Password));
   while (url.ends_with('/'))
     url.pop_back();
+  int i = savedIndex();
+  string savedToken;
+  if (i >= 0 && i < int(saved.size()) && pw.empty() &&
+      logins::matches(saved[i], url, user))
+    savedToken = field(saved[i], "auth_token");
   if (url.empty() || url.find_first_of("?#") != string::npos || user.empty() ||
-      pw.empty()) {
-    put(Hint,
-        L"Enter a server URL, username and password.");
+      (pw.empty() && savedToken.empty())) {
+    put(Hint, L"Enter a server URL, username and password.");
     return;
   }
   busy = true;
@@ -495,9 +626,13 @@ void submit() {
   auto gen = ++account;
   thread([=] {
     try {
-      auto r = Request(url + "/api/auth/login", "", "POST",
-                       J{{"username", user}, {"password", pw}}.dump())
-                   .read();
+      auto r =
+          !savedToken.empty()
+              ? Request(url + "/api/auth/refresh", savedToken, "POST", "{}")
+                    .read()
+              : Request(url + "/api/auth/login", "", "POST",
+                        J{{"username", user}, {"password", pw}}.dump())
+                    .read();
       auto token = field(r, "token");
       if (token.empty())
         throw runtime_error("No login token from CloudCLI");
@@ -507,11 +642,7 @@ void submit() {
         busy = false;
         EnableWindow(ctl(Submit), true);
         auto old = config;
-        config.erase("api_key");
-        config["username"] = user;
-        config["url"] = url;
-        config["project"] = cloudcli::loginDirectory(old, url, user);
-        config["auth_token"] = token;
+        config = logins::activate(old, url, user, token);
         try {
           save();
         } catch (const exception &e) {
@@ -519,6 +650,7 @@ void submit() {
           put(Hint, wide(e.what()));
           return;
         }
+        unread::active.clear();
         connected();
       });
     } catch (const exception &e) {
@@ -570,11 +702,18 @@ void picker() {
 }
 void help() {
   commands.clear();
-  for (auto &j : J::parse(suggestions))
-    commands.emplace_back(j[0], j[1]);
-  for (auto &j : skills)
-    commands.emplace_back("$" + field(j, "name"), field(j, "description"));
-  put(PanelTitle, L"Commands and skills");
+  if (hermes::selected) {
+    for (bool skill : {false, true})
+      for (auto &j : hermes::commands(skill))
+        commands.emplace_back(j[0], j[1]);
+  } else {
+    for (auto &j : J::parse(suggestions))
+      commands.emplace_back(j[0], j[1]);
+    for (auto &j : skills)
+      commands.emplace_back("$" + field(j, "name"), field(j, "description"));
+  }
+  put(PanelTitle, hermes::selected ? L"Hermes commands and skills"
+                                   : L"Commands and skills");
   put(Apply, L"Insert");
   put(Query, L"");
   filter();
@@ -591,14 +730,84 @@ void action(int id) {
   case CloseWindowId:
     PostMessageW(mainWin, WM_CLOSE, 0, 0);
     break;
+  case Accounts:
+    login();
+    break;
+  case Forget: {
+    if (busy)
+      break;
+    int index = savedIndex() - (field(config, "auth_token").empty() ? 0 : 1);
+    if (index < 0)
+      break;
+    auto old = config;
+    config.at("saved_logins").erase(size_t(index));
+    try {
+      save();
+    } catch (...) {
+      config = old;
+      throw;
+    }
+    login();
+    break;
+  }
+  case CodexTab:
+    if (!hermes::selected || !authenticated) {
+      login();
+      break;
+    }
+    changeTab(false);
+    refresh();
+    loadSkills();
+    if (!vt)
+      openShell(true);
+    break;
+  case HermesTab:
+    if (!hasHermes) {
+      status("Hermes CLI not found");
+      break;
+    }
+    if (hermes::selected) {
+      login();
+      SetFocus(ctl(Profiles));
+      break;
+    }
+    changeTab(true);
+    if (!vt)
+      openLocal();
+    refresh();
+    break;
+  case Setup:
+  case Local: {
+    if (busy)
+      break;
+    auto &names = profileNames;
+    int i = SendMessageW(ctl(Profiles), CB_GETCURSEL, 0, 0);
+    if (i < 0 || i >= int(names.size()))
+      break;
+    bool replace =
+        id == Setup || !hermes::running || hermes::profile != names[i];
+    if (replace && !replaceLocal())
+      break;
+    put(Password, L"");
+    hermes::profile = names[i];
+    changeTab(true);
+    if (replace)
+      openLocal("", id == Setup);
+    refresh();
+    break;
+  }
   case New:
-    openShell();
+    if (hermes::selected) {
+      if (replaceLocal())
+        openLocal();
+    } else
+      openShell();
     break;
   case Bash:
     openShell(true);
     break;
   case Hotkeys: {
-    wstring help;
+    wstring help = L"F8\t\tSwitch Codex and Hermes\r\n";
     for (auto [key, desc] : cloudcli::shortcuts) {
       help += wide(key) + (strlen(key) > 7 ? L"\t" : L"\t\t") + wide(desc) +
               L"\r\n";
@@ -614,7 +823,9 @@ void action(int id) {
   case SaveProject: {
     auto path = utf(text(Project));
     if (!cloudcli::validDirectory(path)) {
-      MessageBoxW(mainWin, L"Use an absolute server path beginning with / or leave it blank for the server default.",
+      MessageBoxW(mainWin,
+                  L"Use an absolute server path beginning with / or leave it "
+                  L"blank for the server default.",
                   L"Starting directory", MB_ICONWARNING);
       SetFocus(ctl(Project));
       return;
@@ -639,7 +850,8 @@ void action(int id) {
     break;
   case ReleasePage:
     if (updateState.result.newer)
-      ShellExecuteW(mainWin, L"open", wide(updates::page).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+      ShellExecuteW(mainWin, L"open", wide(updates::page).c_str(), nullptr,
+                    nullptr, SW_SHOWNORMAL);
     break;
   case UpdateStartup: {
     auto old = config;
@@ -648,7 +860,8 @@ void action(int id) {
       save();
     } catch (const exception &e) {
       config = old;
-      MessageBoxW(mainWin, wide(e.what()).c_str(), L"Cannot save preference", MB_ICONERROR);
+      MessageBoxW(mainWin, wide(e.what()).c_str(), L"Cannot save preference",
+                  MB_ICONERROR);
     }
     renderUpdates();
     break;
@@ -658,16 +871,18 @@ void action(int id) {
     break;
   case Login:
     if (authenticated) {
-      if (MessageBoxW(mainWin, L"Disconnect this client and clear the saved login?",
+      if (MessageBoxW(mainWin,
+                      L"Disconnect this client and clear the saved login?",
                       L"Sign out", MB_YESNO | MB_DEFBUTTON2) != IDYES)
         break;
       auto old = config;
-      config = cloudcli::signedOutConfig(old);
+      config = logins::signOut(old);
       try {
         save();
       } catch (const exception &e) {
         config = old;
-        MessageBoxW(mainWin, wide(e.what()).c_str(), L"Sign out failed", MB_ICONERROR);
+        MessageBoxW(mainWin, wide(e.what()).c_str(), L"Sign out failed",
+                    MB_ICONERROR);
         break;
       }
       ++account;
@@ -677,6 +892,10 @@ void action(int id) {
         active->stop();
         active.reset();
       }
+      cloudId.clear();
+      cloudLabel.clear();
+      if (hermes::selected)
+        exchangeScreens();
       sessions.clear();
       visible.clear();
       commands.clear();
@@ -687,11 +906,19 @@ void action(int id) {
       put(Query, L"");
       put(Draft, L"");
       populate();
+      saved = J::array();
+      SendMessageW(ctl(Saved), CB_RESETCONTENT, 0, 0);
       history.clear();
       if (vt) {
         vterm_free(vt);
         vt = nullptr;
         screen = nullptr;
+      }
+      if (hermes::selected) {
+        exchangeScreens();
+        changeTab(true);
+        refresh();
+        break;
       }
       status("");
     }
@@ -705,6 +932,11 @@ void action(int id) {
     busy = false;
     EnableWindow(ctl(Submit), TRUE);
     put(Password, L"");
+    if (!authenticated && hermes::running) {
+      changeTab(true);
+      refresh();
+      break;
+    }
     [[fallthrough]];
   case Close:
     showMode(Mode::Shell, 999);
@@ -773,6 +1005,16 @@ void initialize() {
   button(MinWindow, L"Minimize");
   button(MaxWindow, L"Maximize or restore");
   button(CloseWindowId, L"Close");
+  hasHermes = !hermes::executable().empty();
+  hermes::profile = hermes::initialProfile();
+  button(CodexTab, L"Codex");
+  button(HermesTab, L"Hermes");
+  button(Accounts, L"Saved logins");
+  for (int id : {Saved, Profiles})
+    add(id, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP);
+  button(Forget, L"Forget");
+  button(Local, L"Use Hermes");
+  button(Setup, L"Set up login");
   button(New, L"New Codex");
   button(Bash, L"Bash");
   button(Help, L"Commands && Skills");
@@ -787,8 +1029,7 @@ void initialize() {
   add(Title, L"STATIC", L"> CLOUDCODEX    /    CloudCLI sign in",
       SS_CENTERIMAGE);
   int n = 0;
-  for (auto name :
-       {L"Server URL", L"Username", L"Password"})
+  for (auto name : {L"Server URL", L"Username", L"Password"})
     add(300 + n++, L"STATIC", name);
   edit(Server);
   edit(User);
@@ -797,7 +1038,7 @@ void initialize() {
   edit(Project);
   SendMessageW(ctl(Project), EM_SETCUEBANNER, TRUE, (LPARAM)L"Server default");
   button(SaveProject, L"Save");
-  button(Submit, L"Sign in");
+  button(Submit, L"CloudCLI sign in");
   button(Cancel, L"Cancel");
   add(Hint, L"STATIC", L"");
   add(PanelTitle, L"STATIC", L"", SS_CENTERIMAGE);
@@ -826,18 +1067,32 @@ bool shortcut(MSG &m) {
     if (k == VK_ESCAPE) {
       if (mode != Mode::SignIn)
         action(Close);
-      else if (authenticated)
+      else if (authenticated || hermes::selected || hermes::running)
         action(Cancel);
       else
         DestroyWindow(mainWin);
       return true;
     }
+    if (k == VK_RETURN && mode == Mode::SignIn) {
+      int id = GetDlgCtrlID(GetFocus());
+      if (id == Saved || id == Profiles) {
+        if (SendMessageW(ctl(id), CB_GETDROPPEDSTATE, 0, 0))
+          return false;
+        action(id == Profiles ? Local : Submit);
+        return true;
+      }
+      if (id == Local || id == Setup || id == Forget || id == Cancel) {
+        action(id);
+        return true;
+      }
+    }
     if (k == VK_RETURN) {
       int id = GetDlgCtrlID(GetFocus());
       if (mode == Mode::Picker && (id == Project || id == SaveProject))
         action(SaveProject);
-      else if (mode == Mode::Picker && (id == Login || id == UpdateCheck ||
-                                   id == UpdateStartup || id == ReleasePage))
+      else if (mode == Mode::Picker &&
+               (id == Login || id == Accounts || id == UpdateCheck ||
+                id == UpdateStartup || id == ReleasePage))
         action(id);
       else
         action(mode == Mode::SignIn ? Submit : Apply);
@@ -851,6 +1106,9 @@ bool shortcut(MSG &m) {
     return false;
   }
   switch (k) {
+  case VK_F8:
+    action(hermes::selected ? CodexTab : HermesTab);
+    break;
   case VK_F1:
     help();
     break;
@@ -901,7 +1159,8 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
         auto &rect = reinterpret_cast<NCCALCSIZE_PARAMS *>(l)->rgrc[0];
         if (IsZoomed(w)) {
           MONITORINFO mon{sizeof(MONITORINFO)};
-          if (GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mon))
+          if (GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST),
+                              &mon))
             rect = mon.rcWork;
         }
         return 0;
@@ -918,12 +1177,15 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
       return 0;
     case WM_COMMAND: {
       int id = LOWORD(k), evt = HIWORD(k);
-      if (id == Sessions && evt == LBN_SELCHANGE) {
+      if (id == Saved && evt == CBN_SELCHANGE)
+        selectLogin();
+      else if (id == Sessions && evt == LBN_SELCHANGE) {
         int i = SendMessageW(ctl(Sessions), LB_GETCURSEL, 0, 0);
         if (i >= 0 && i < visible.size())
           openId(field(visible[i], "sessionId"));
       } else if (id == Project && evt == EN_CHANGE)
-        EnableWindow(ctl(SaveProject), utf(text(Project)) != field(config, "project"));
+        EnableWindow(ctl(SaveProject),
+                     utf(text(Project)) != field(config, "project"));
       else if (id == Search && evt == EN_CHANGE)
         populate();
       else if (id == Query && evt == EN_CHANGE)
@@ -998,6 +1260,8 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
         return TRUE;
       }
       bool selected = it.itemState & (ODS_SELECTED | ODS_FOCUS);
+      if (it.CtlID == CodexTab || it.CtlID == HermesTab)
+        selected = (it.CtlID == HermesTab) == hermes::selected;
       fill(dc, r, accent);
       InflateRect(&r, -1, -1);
       if (!selected)
@@ -1065,10 +1329,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
                             CW_USEDEFAULT, CW_USEDEFAULT, 1160, 720, nullptr,
                             nullptr, instance, nullptr);
     check(mainWin, "Window creation failed");
-    SetWindowPos(mainWin, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE |
-                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(mainWin, nullptr, 0, 0, 0, 0,
+                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                     SWP_NOACTIVATE);
     initialize();
-    if (field(config, "auth_token").empty() || wstring(args) == L"--login")
+    if (wstring(args) == L"--hermes" && !hasHermes)
+      throw runtime_error("Install hermes.exe or set CLOUDCODEX_HERMES_EXE.");
+    if (wstring(args) == L"--hermes" && hasHermes) {
+      authenticated = !field(config, "auth_token").empty();
+      action(HermesTab);
+    } else if (field(config, "auth_token").empty() ||
+               wstring(args) == L"--login")
       login();
     else
       connected();
@@ -1086,6 +1357,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         status(e.what());
       }
     }
+    if (hermes::running)
+      hermes::running->stop();
     if (active)
       active->stop();
     ExitProcess(0);

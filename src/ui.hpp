@@ -1,4 +1,5 @@
 #pragma once
+#include "hermes.hpp"
 #include "client.hpp"
 inline GtkWidget *listing, *searchBox, *toolbar, *combo, *sidebar, *motif,
     *frameBox, *termWidget, *brand;
@@ -62,8 +63,14 @@ inline void popup(GtkWidget *m, GdkEvent *ev, GtkWidget *anchor) {
                              GDK_GRAVITY_NORTH_WEST, nullptr);
 }
 void refresh();
+void clearSessions();
 void viewSession(const string &id);
 void showRows();
+void switchProvider();
+void toggleTerminal();
+void openHermes(string sid = "", string profile = "", bool setup = false);
+bool hasParkedTerminal();
+void dropCloudTerminal();
 void openTerminal(string path, string sid = "", string mode = "codex");
 void applyTheme();
 void bindTerminal();

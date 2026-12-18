@@ -1,7 +1,9 @@
 #pragma once
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
+#endif
 #include <windows.h>
 #include <objidl.h>
 
@@ -90,12 +92,12 @@ string protect(string input, bool encrypt) {
 void save() {
   J pub = config, priv = J::object();
   pub.erase("password");
-  for (auto k : {"username", "auth_token", "api_key", "url", unread::key})
+  for (auto k : {"username", "auth_token", "api_key", "url", "saved_logins", unread::key})
     if (pub.contains(k)) {
       priv[k] = pub[k];
       pub.erase(k);
     }
-  if (priv.contains("auth_token")) {
+  if (!priv.empty()) {
     auto cipher = protect(priv.dump(), true);
     pub["credentials_dpapi"] = vector<uint8_t>(cipher.begin(), cipher.end());
   }
@@ -115,7 +117,7 @@ void load() {
   if (config.contains("credentials_dpapi")) {
     auto blob = config.at("credentials_dpapi");
     config.erase("credentials_dpapi");
-    for (auto k : {"username", "auth_token", "api_key", "url", unread::key})
+    for (auto k : {"username", "auth_token", "api_key", "url", "saved_logins", unread::key})
       config.erase(k);
     try {
       auto bytes = blob.get<vector<uint8_t>>();
@@ -275,7 +277,8 @@ struct Socket {
   ~Socket() { stop(); }
 };
 shared_ptr<Socket> active;
-void output(string);
+void cloudOutput(string,string);
+void cloudStatus(string);
 void viewSession(const string &id);
 void startSocket(J init) {
   if (active)
@@ -303,7 +306,7 @@ void startSocket(J init) {
       }
       post([s] {
         if (s == active)
-          status("READY");
+          cloudStatus("READY");
       });
       thread([s, ws] {
         for (;;) {
@@ -342,8 +345,7 @@ void startSocket(J init) {
         if (field(msg, "type") == "output")
           post([s, id, data = field(msg, "data")] {
             if (active == s) {
-              viewSession(id);
-              output(data);
+              cloudOutput(id,data);
             }
           });
         if (field(msg, "type") == "error")
@@ -354,7 +356,7 @@ void startSocket(J init) {
       post([s, why = string(e.what())] {
         if (active == s) {
           viewSession({});
-          status(why);
+          cloudStatus(why);
         }
       });
     }

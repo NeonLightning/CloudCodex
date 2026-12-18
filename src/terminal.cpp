@@ -115,13 +115,96 @@ gboolean activity(gpointer) {
   return G_SOURCE_REMOVE;
 }
 } // namespace
-void openTerminal(string path, string sid, string mode) {
+namespace {
+GtkWidget *parked = nullptr;
+string cloudSession;
+bool cloudConnected = false;
+string cloudState;
+bool exited(GtkWidget *w) {
+  return g_object_get_data(G_OBJECT(w), "exited") != nullptr;
+}
+void resetActivity() {
   if (pendingActivity) {
     g_source_remove(pendingActivity);
     pendingActivity = 0;
   }
   viewSession({});
   connected = false;
+}
+} // namespace
+
+void toggleTerminal() {
+  if (!hermes::selected) {
+    cloudConnected = connected;
+    cloudState = gtk_label_get_text(GTK_LABEL(activityLabel));
+  }
+  resetActivity();
+  if (termWidget)
+    gtk_widget_hide(termWidget);
+  swap(parked, termWidget);
+  terminal = termWidget ? VTE_TERMINAL(termWidget) : nullptr;
+  hermes::selected = !hermes::selected;
+  if (!termWidget) {
+    if (hermes::selected)
+      openHermes();
+    else
+      openTerminal(project(), "", "bash");
+    return;
+  }
+  applyTheme();
+  gtk_widget_show(termWidget);
+  gtk_widget_grab_focus(termWidget);
+  if (exited(termWidget)) {
+    setActivity("EXITED");
+  } else if (hermes::selected) {
+    setActivity("HERMES");
+  } else {
+    connected = cloudConnected;
+    setActivity(cloudState);
+    if (connected)
+      viewSession(cloudSession);
+  }
+}
+
+bool hasParkedTerminal() { return parked != nullptr; }
+
+void dropCloudTerminal() {
+  if (hermes::selected && parked) {
+    gtk_widget_destroy(parked);
+    parked = nullptr;
+    cloudSession.clear();
+    cloudConnected=false;
+  }
+}
+
+void openHermes(string sid, string profile, bool setup) {
+  if (termWidget && !exited(termWidget)) {
+    auto dialog = gtk_message_dialog_new(GTK_WINDOW(win), GTK_DIALOG_MODAL,
+        GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "Replace the running Hermes terminal?");
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog),
+        "This closes the current local terminal and can interrupt a running task.");
+    gtk_dialog_add_buttons(GTK_DIALOG(dialog), "Cancel", GTK_RESPONSE_CANCEL,
+        "Replace", GTK_RESPONSE_ACCEPT, nullptr);
+    gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_CANCEL);
+    decorate(dialog);
+    int result = gtk_dialog_run(GTK_DIALOG(dialog));
+    gtk_widget_destroy(dialog);
+    if (result != GTK_RESPONSE_ACCEPT)
+      return;
+  }
+  if (!profile.empty()) {
+    hermes::profile = profile;
+    hermes::setup = setup;
+    gtk_entry_set_text(GTK_ENTRY(searchBox), "");
+    refresh();
+  }
+  openTerminal("", sid, "hermes");
+}
+
+void openTerminal(string path, string sid, string mode) {
+  resetActivity();
+  if (mode != "hermes")
+    cloudSession = sid;
   if (termWidget)
     gtk_widget_destroy(termWidget);
   termWidget = vte_terminal_new();
@@ -143,12 +226,22 @@ void openTerminal(string path, string sid, string mode) {
   g_signal_connect(termWidget, "key-press-event", G_CALLBACK(keys), nullptr);
   auto current = termWidget;
   action(termWidget, "window-title-changed", [current, mode, sid] {
-    if (current != termWidget)
+    if (mode == "hermes" || (current != termWidget && current != parked))
       return;
-    auto t = vte_terminal_get_window_title(terminal);
+    auto t = vte_terminal_get_window_title(VTE_TERMINAL(current));
     if (!t)
       return;
     string title = t, prefix = "CloudCodex · ";
+    if (current == parked) {
+      if (title.starts_with(prefix)) {
+        cloudState = title.substr(prefix.size());
+        cloudConnected = cloudState == "READY";
+      } else if (cloudState == "CONNECTING") {
+        cloudConnected = mode != "bash";
+        cloudState = cloudConnected ? "READY" : "SHELL";
+      }
+      return;
+    }
     if (title.starts_with(prefix)) {
       auto state = title.substr(prefix.size());
       connected = state == "READY";
@@ -169,13 +262,14 @@ void openTerminal(string path, string sid, string mode) {
         status(title);
     }
   });
-  if (mode != "bash")
+  if (mode == "codex" || mode == "reattach")
     action(termWidget, "contents-changed", [current] {
       if (current == termWidget && connected && !pendingActivity)
         pendingActivity = g_timeout_add(150, activity, nullptr);
     });
   g_signal_connect(termWidget, "child-exited",
                    G_CALLBACK(+[](GtkWidget *w, int, gpointer) {
+                     g_object_set_data(G_OBJECT(w), "exited", GINT_TO_POINTER(1));
                      if (w == termWidget) {
                        viewSession({});
                        connected = false;
@@ -187,6 +281,11 @@ void openTerminal(string path, string sid, string mode) {
   bindTerminal();
   gtk_widget_show(termWidget);
   gtk_widget_grab_focus(termWidget);
+  if (mode == "hermes") {
+    setActivity("HERMES");
+    hermes::spawn(terminal, sid);
+    return;
+  }
   string exe = fs::canonical("/proc/self/exe");
   char *args[] = {exe.data(),  const_cast<char *>("--shell"),
                   path.data(), sid.data(),

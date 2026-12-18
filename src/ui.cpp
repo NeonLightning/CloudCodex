@@ -1,5 +1,6 @@
 #include "updates.hpp"
 #include "protocol.hpp"
+#include "logins.hpp"
 #include "ui.hpp"
 #include "commands.hpp"
 #include "shortcuts.hpp"
@@ -8,7 +9,6 @@ static J skills = J::array();
 void loadSkills() {
   skills = J::array();
   auto path = project();
-  skills = J::array();
   string url = "/api/providers/codex/skills";
   if (!path.empty())
     url += "?workspacePath=" + escape(path);
@@ -34,11 +34,17 @@ static void showShortcuts() {
   gtk_container_set_border_width(GTK_CONTAINER(grid), 10);
   int i = 0;
   for (auto [key, desc] : cloudcli::shortcuts) {
+    if (hermes::selected && (string(key) == "?" || string(key) == "/"))
+      continue;
     auto keyLabel = label("");
     g_autofree auto markup = g_markup_printf_escaped("<b>%s</b>", key);
     gtk_label_set_markup(GTK_LABEL(keyLabel), markup);
     gtk_grid_attach(GTK_GRID(grid), keyLabel, 0, i, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), label(desc), 1, i++, 1, 1);
+  }
+  if (!hermes::executable().empty()) {
+    gtk_grid_attach(GTK_GRID(grid), label("F8"), 0, i, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), label("Switch between Hermes and CloudCLI"), 1, i, 1, 1);
   }
   pack(gtk_dialog_get_content_area(GTK_DIALOG(d)), scroll(grid), true);
   gtk_widget_show_all(d);
@@ -48,7 +54,7 @@ static void showShortcuts() {
     gtk_widget_grab_focus(termWidget);
 }
 void help() {
-  auto d = dialog("Commands & Skills", 720, 540);
+  auto d = dialog(hermes::selected ? "Hermes commands and skills" : "Commands & Skills", 720, 540);
   auto tabs = gtk_notebook_new();
   pack(gtk_dialog_get_content_area(GTK_DIALOG(d)), tabs, true);
   for (bool skill : {false, true}) {
@@ -58,10 +64,10 @@ void help() {
                              label(skill ? "Skills" : "Commands"));
     pack(b, query);
     pack(b, scroll(list), true);
-    auto items = skill ? skills : J::parse(suggestions);
+    auto items = hermes::selected ? hermes::commands(skill) : skill ? skills : J::parse(suggestions);
     for (auto &i : items) {
-      string cmd = skill ? "$" + str(i, "name") : i.at(0).get<string>();
-      string desc = skill ? str(i, "description") : i.at(1).get<string>();
+      string cmd = skill && !hermes::selected ? "$" + str(i, "name") : i.at(0).get<string>();
+      string desc = skill && !hermes::selected ? str(i, "description") : i.at(1).get<string>();
       auto row = gtk_list_box_row_new(), line = box(true, 2);
       gtk_container_set_border_width(GTK_CONTAINER(line), 6);
       pack(line, label(cmd));
@@ -90,7 +96,9 @@ void help() {
           string cmd = gtk_widget_get_name(GTK_WIDGET(r));
           if (!terminal || !cmd.starts_with("/") && !cmd.starts_with("$"))
             return;
-          cmd = cmd.substr(0, cmd.find(' ')) + " ";
+          if (!hermes::selected)
+            cmd = cmd.substr(0, cmd.find(' '));
+          cmd += " ";
           vte_terminal_feed_child(terminal, cmd.c_str(), -1);
           gtk_dialog_response(GTK_DIALOG(dlg), GTK_RESPONSE_CLOSE);
         }),
@@ -100,13 +108,42 @@ void help() {
   gtk_dialog_run(GTK_DIALOG(d));
   gtk_widget_destroy(d);
 }
+static void chooseLogin() {
+  if (hermes::selected) {
+    auto d = dialog("Hermes sign in", 430, 180);
+    auto content = gtk_dialog_get_content_area(GTK_DIALOG(d));
+    auto list = gtk_combo_box_text_new();
+    pack(content, label("Saved Hermes profiles"));
+    pack(content, list);
+    auto current = hermes::activeProfile();
+    for (const auto &name : hermes::profiles())
+      gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(list), name.c_str(), name.c_str());
+    gtk_combo_box_set_active_id(GTK_COMBO_BOX(list), current.c_str());
+    pack(content, label("Sign in opens the Hermes provider and model chooser."));
+    gtk_dialog_add_buttons(GTK_DIALOG(d), "Sign in", GTK_RESPONSE_APPLY,
+                           "Use profile", GTK_RESPONSE_OK, nullptr);
+    gtk_widget_show_all(d);
+    int response = gtk_dialog_run(GTK_DIALOG(d));
+    auto id = gtk_combo_box_get_active_id(GTK_COMBO_BOX(list));
+    string profile = id ? id : "";
+    gtk_widget_destroy(d);
+    if (!profile.empty() && (response == GTK_RESPONSE_APPLY || response == GTK_RESPONSE_OK))
+      openHermes("", profile, response == GTK_RESPONSE_APPLY);
+    return;
+  }
+  if (!login())
+    return;
+  gtk_entry_set_text(GTK_ENTRY(searchBox), "");
+  // Discard the previous account's rows before starting any requests.
+  clearSessions();
+  openTerminal(project(), "", "bash");
+  refresh();
+  loadSkills();
+}
 static void accountAction() {
   if (str(config, "auth_token").empty()) {
-    if (login()) {
-      openTerminal(project(), "", "bash");
-      refresh();
-      loadSkills();
-    }
+    if (hermes::selected)
+      switchProvider();
     return;
   }
   auto confirm = gtk_message_dialog_new(GTK_WINDOW(win), GTK_DIALOG_MODAL,
@@ -122,7 +159,7 @@ static void accountAction() {
   if (response != GTK_RESPONSE_ACCEPT)
     return;
   auto old = config;
-  config = cloudcli::signedOutConfig(old);
+  config = logins::signOut(old);
   try {
     save();
   } catch (const exception &e) {
@@ -130,7 +167,21 @@ static void accountAction() {
     status(string("Sign out failed: ") + e.what());
     return;
   }
+  unread::active.clear();
   ++account;
+  if (hermes::selected) {
+    dropCloudTerminal();
+    skills = J::array();
+    status("CloudCLI signed out");
+    return;
+  }
+  if (hasParkedTerminal()) {
+    switchProvider();
+    dropCloudTerminal();
+    skills = J::array();
+    status("CloudCLI signed out");
+    return;
+  }
   // A fresh login process drops the old terminal, session list and callbacks.
   unsetenv("CLOUDCODEX_REATTACH");
   unsetenv("CLOUDCODEX_REATTACH_PROJECT");
@@ -270,6 +321,9 @@ static void settings(bool picker, bool focusAccount = false) {
   pack(top, current, true);
   GtkWidget *accountButton = nullptr;
   if (!picker)
+    button(top, hermes::selected ? "Hermes profiles" : "Saved logins",
+           [d] { gtk_dialog_response(GTK_DIALOG(d), GTK_RESPONSE_YES); });
+  if (!picker)
     accountButton = button(top, str(config, "auth_token").empty() ? "Sign in" : "Sign out",
                            [d] { gtk_dialog_response(GTK_DIALOG(d), GTK_RESPONSE_APPLY); });
   GtkWidget *active = nullptr;
@@ -383,7 +437,9 @@ static void settings(bool picker, bool focusAccount = false) {
     gtk_widget_grab_focus(active);
   auto response = gtk_dialog_run(GTK_DIALOG(d));
   gtk_widget_destroy(d);
-  if (response == GTK_RESPONSE_APPLY)
+  if (response == GTK_RESPONSE_YES)
+    chooseLogin();
+  else if (response == GTK_RESPONSE_APPLY)
     accountAction();
   else if (termWidget)
     gtk_widget_grab_focus(termWidget);
@@ -450,6 +506,9 @@ static gboolean shortcut(GtkWidget *, GdkEventKey *e, gpointer) {
   case GDK_KEY_F5:
     refresh();
     break;
+  case GDK_KEY_F8:
+    switchProvider();
+    break;
   case GDK_KEY_F7:
     draft();
     break;
@@ -461,6 +520,35 @@ static gboolean shortcut(GtkWidget *, GdkEventKey *e, gpointer) {
   }
   return true;
 }
+namespace {
+GtkWidget *newButton, *bashButton, *codexTab, *hermesTab;
+void providerControls() {
+  gtk_button_set_label(GTK_BUTTON(newButton), hermes::selected ? "New Hermes" : "New Codex");
+  css(codexTab, hermes::selected ? "codex-tab" : "new");
+  css(hermesTab, hermes::selected ? "new" : "hermes-tab");
+  gtk_widget_set_visible(bashButton, !hermes::selected);
+  gtk_widget_set_visible(hermesTab, hermes::selected || !hermes::executable().empty());
+  gtk_entry_set_placeholder_text(GTK_ENTRY(searchBox),
+      hermes::selected ? "Search local Hermes sessions" : "Search Codex sessions");
+}
+} // namespace
+
+void switchProvider() {
+  if (hermes::selected) {
+    if (str(config, "auth_token").empty() && !login())
+      return;
+  } else if (hermes::executable().empty()) {
+    status("Hermes not found in PATH or ~/.local/bin");
+    return;
+  }
+  toggleTerminal();
+  providerControls();
+  gtk_entry_set_text(GTK_ENTRY(searchBox), "");
+  refresh();
+  if (!hermes::selected)
+    loadSkills();
+}
+
 int desktop() {
   win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
   gtk_window_set_title(GTK_WINDOW(win), "CloudCodex");
@@ -481,8 +569,22 @@ int desktop() {
   pack(toolbar, brand);
   motif = gtk_drawing_area_new();
   pack(toolbar, motif, true);
-  css(button(toolbar, "New Codex", [] { openTerminal(project()); }), "new");
-  button(toolbar, "Bash", [] { openTerminal(project(), "", "bash"); });
+  auto tabs = box(false, 0);
+  styleClass(tabs, "linked");
+  pack(toolbar, tabs);
+  codexTab = button(tabs, "Codex", [] { hermes::selected ? switchProvider() : chooseLogin(); });
+  hermesTab = button(tabs, "Hermes", [] { hermes::selected ? chooseLogin() : switchProvider(); });
+  gtk_widget_set_tooltip_text(codexTab, "CloudCLI · click again for saved logins (F8 to switch)");
+  gtk_widget_set_tooltip_text(hermesTab, "Local Hermes · click again to sign in or switch profiles");
+  newButton = button(toolbar, "New Codex", [] {
+    if (hermes::selected)
+      openHermes();
+    else
+      openTerminal(project());
+  });
+
+  bashButton = button(toolbar, "Bash", [] { openTerminal(project(), "", "bash"); });
+
   button(toolbar, "Commands & Skills", help);
   settingsButton = button(toolbar, "Settings", [] { settings(false); });
   gtk_widget_set_size_request(motif, 68, -1);
@@ -535,10 +637,16 @@ int desktop() {
   loadThemes();
   gtk_widget_show_all(win);
   showSessions(config.value("show_sessions", true));
+  providerControls();
   refresh();
-  loadSkills();
+  if (!hermes::selected)
+    loadSkills();
   g_idle_add(
       [](gpointer) -> gboolean {
+        if (hermes::selected) {
+          openHermes();
+          return false;
+        }
         auto sid = getenv("CLOUDCODEX_REATTACH");
         auto path = getenv("CLOUDCODEX_REATTACH_PROJECT");
         openTerminal(sid && path ? path : project(), sid ? sid : "",

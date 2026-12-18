@@ -2,7 +2,9 @@
 
 CloudCodex is a desktop terminal for CloudCLI. Browse saved sessions, open Codex, or run Bash in a project on your server. The client runs on Linux and Windows without Python.
 
-**You need a running CloudCLI server** and a CloudCLI account. Codex also needs to be installed and signed in on that server.
+For remote sessions, you need a running CloudCLI server and a CloudCLI account. Install and sign in to Codex on that server.
+
+On Linux and Windows you can also run [local Hermes](#local-hermes) without a CloudCLI account.
 
 [Browse the theme gallery](THEMES.md)
 
@@ -56,6 +58,25 @@ New Codex and Bash sessions start in the CloudCLI server’s working directory b
   </tr>
 </table>
 
+## Local Hermes
+
+Install the [Hermes Agent CLI](https://hermesagent.com/docs/getting-started/installation) separately. To start without a CloudCLI account, launch CloudCodex with `--hermes` or choose your local profile on the sign-in screen.
+
+- **Linux** looks for `hermes` on PATH or in `~/.local/bin`. Choose **Local Hermes** at sign-in.
+- **Windows** uses ConPTY and requires a native `hermes.exe`. Choose **Use Hermes** at sign-in. CloudCodex checks the Hermes home directory's `bin` folder, common virtual environments and PATH. For a custom installation, set `CLOUDCODEX_HERMES_EXE` to the absolute path of the CLI executable and restart CloudCodex. A WSL-only installation or a desktop GUI executable won't work here.
+
+Use **F8** or the **Hermes** and **Codex** header tabs to switch terminals. Both stay running while you switch. Hermes runs on this computer with your existing agent configuration and model provider. A new terminal starts in your home directory.
+
+Click the active **Hermes** tab again for your local profiles. Choose **Use profile** (Windows **Use Hermes**) to switch or **Sign in** (Windows **Set up login**) to run the interactive `hermes model` provider setup. After setup exits, click **New Hermes**. Hermes manages its own credentials.
+
+Press **F5** to refresh local sessions, then select one to resume. CloudCodex reads up to 1,000 visible local conversations from `$HERMES_HOME/state.db` (normally under `~/.hermes` on Linux or `%LOCALAPPDATA%\hermes` on Windows) in read-only mode. It skips archived, empty and gateway sessions. Press **F1** for command shortcuts or use `/help` in Hermes.
+
+## Saved CloudCLI logins
+
+Click the active **Codex** tab or open **Settings → Saved logins**. Select **New CloudCLI login** to add an account. For a saved account, leave the password blank and choose **Sign in**. If the token has expired, enter your password again. Switching accounts replaces the CloudCLI terminal and restores the selected account's starting directory and read status. The Hermes terminal stays open.
+
+Use **Forget saved login** (Windows **Forget**) for an inactive account. Use **Settings → Sign out** to remove the active CloudCLI account. Saved CloudCLI logins authenticate to your server. Codex uses the credentials configured on that server.
+
 ## Everyday controls
 
 Drag an empty part of the toolbar to move the window. Double-click it to maximize or restore. The window controls match the active theme.
@@ -74,13 +95,14 @@ Click **?** beside **CLOUDCODEX** for the full shortcut list.
 | F5 | Refresh sessions |
 | F6 | Open account settings |
 | F7 | Draft text locally, then press Enter to paste it for review |
+| F8 | Switch between CloudCLI and local Hermes |
 | Ctrl + Shift + C | Copy selected terminal text |
 | Ctrl + V | Paste |
 | Ctrl + C | Interrupt the running command |
 
 ## Privacy and updates
 
-Open **Settings → Sign out** to disconnect this client and remove its saved login and project path. Theme, font, sidebar and update preferences are kept. The sign-in screen opens again.
+Open **Settings → Sign out** to disconnect this client and remove its saved login and project path. Theme, font, sidebar and update preferences are kept. An open Hermes terminal stays available after CloudCLI sign-out.
 
 The client saves a token after sign-in and discards the password. Linux uses libsodium with a per-user key in `~/.local/share/cloudcodex/credentials.key`. Windows uses DPAPI for the current user. The project path and display preferences remain readable.
 
@@ -102,7 +124,7 @@ Build on Linux with a C++20 compiler. The scripts place packages and unpacked ap
 
 ### Linux
 
-Install CMake, pkg-config, GTK 3, VTE 2.91, libsoup 3, glib-networking, libsodium, Fontconfig, nlohmann-json, binutils, tar, gzip, xz and zstd. The packaging script uses the Arch Linux library layout.
+Install CMake, pkg-config, GTK 3, VTE 2.91, libsoup 3, glib-networking, libsodium, SQLite 3, Fontconfig, nlohmann-json, binutils, tar, gzip, xz and zstd. The packaging script uses the Arch Linux library layout.
 
 ```sh
 ./build-linux.sh compact

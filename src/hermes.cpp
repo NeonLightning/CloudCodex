@@ -1,0 +1,154 @@
+#include "hermes.hpp"
+#include "ui.hpp"
+#include <sqlite3.h>
+
+namespace hermes {
+string executable() {
+  g_autofree auto found = g_find_program_in_path("hermes");
+  if (found && g_path_is_absolute(found))
+    return found;
+  auto local = fs::path(g_get_home_dir()) / ".local/bin/hermes";
+  return access(local.c_str(), X_OK) == 0 ? local.string() : "";
+}
+
+namespace {
+fs::path homePath() {
+  auto home = g_getenv("HERMES_HOME");
+  auto root =
+      home && *home ? fs::path(home) : fs::path(g_get_home_dir()) / ".hermes";
+  return root;
+}
+fs::path basePath() {
+  auto home = homePath();
+  return home.parent_path().filename() == "profiles"
+             ? home.parent_path().parent_path()
+             : home;
+}
+} // namespace
+vector<string> profiles() {
+  vector<string> names{"default"};
+  error_code ec;
+  for (fs::directory_iterator it(basePath() / "profiles", ec), end;
+       !ec && it != end; it.increment(ec)) {
+    auto name = it->path().filename().string();
+    if (name.empty() || name.size() > 64 || name == "default" ||
+        !g_ascii_isalnum(name.front()) ||
+        name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") !=
+            string::npos)
+      continue;
+    if (it->is_directory(ec) && !it->is_symlink(ec))
+      names.push_back(name);
+  }
+  sort(names.begin() + 1, names.end());
+  return names;
+}
+string activeProfile() {
+  if (!profile.empty())
+    return profile;
+  auto root = homePath();
+  if (root.parent_path().filename() == "profiles")
+    return root.filename().string();
+  string name;
+  ifstream(root / "active_profile") >> name;
+  if (name.starts_with("\xef\xbb\xbf"))
+    name.erase(0, 3);
+  auto list = profiles();
+  return find(list.begin(), list.end(), name) != list.end() ? name : "default";
+}
+vector<J> sessions() {
+  vector<J> rows;
+  auto name = activeProfile();
+  auto root = basePath();
+  if (name != "default")
+    root = root / "profiles" / name;
+  auto file = root / "state.db";
+  if (access(file.c_str(), F_OK) != 0)
+    return rows;
+  sqlite3 *handle = nullptr;
+  int rc =
+      sqlite3_open_v2(file.c_str(), &handle, SQLITE_OPEN_READONLY, nullptr);
+  unique_ptr<sqlite3, decltype(&sqlite3_close)> db(handle, sqlite3_close);
+  if (rc != SQLITE_OK)
+    throw runtime_error(
+        "Cannot read Hermes sessions. Use /sessions in Hermes.");
+  sqlite3_stmt *stmt = nullptr;
+  if (sqlite3_prepare_v2(handle, sql, -1, &stmt, nullptr) != SQLITE_OK)
+    throw runtime_error(
+        "Unsupported Hermes history format. Use /sessions in Hermes.");
+  unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query(stmt,
+                                                              sqlite3_finalize);
+  auto column = [stmt](int i) {
+    auto text = reinterpret_cast<const char *>(sqlite3_column_text(stmt, i));
+    return string(text ? text : "");
+  };
+  while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+    auto id = column(0);
+    if (id.empty() || id.starts_with("-"))
+      continue;
+    auto dir = fs::path(column(2)).filename().string();
+    rows.push_back(
+        {{"sessionId", id},
+         {"sessionTitle", column(1)},
+         {"provider", "hermes"},
+         {"pinned", sqlite3_column_int(stmt, 3) != 0},
+         {"projectDisplayName", dir.empty() ? "Local Hermes" : dir}});
+  }
+  if (rc != SQLITE_DONE)
+    throw runtime_error("Hermes history unavailable. Try Refresh.");
+  return rows;
+}
+
+void spawn(VteTerminal *term, const string &id) {
+  auto exe = executable();
+  if (exe.empty()) {
+    status("Hermes not found in PATH or ~/.local/bin");
+    return;
+  }
+  // VTE merges its environment with the parent's. Drop package-specific
+  // paths before Hermes starts its own Python runtime and subprocesses.
+  vector<string> args{"/usr/bin/env"};
+  for (auto key : {"CLOUDCODEX_REATTACH", "CLOUDCODEX_REATTACH_PROJECT",
+                   "CLOUDCODEX_APPDIR", "APPIMAGE", "APPDIR", "ARGV0", "OWD",
+                   "LD_LIBRARY_PATH", "GIO_EXTRA_MODULES", "GIO_MODULE_DIR",
+                   "GSETTINGS_SCHEMA_DIR", "GDK_PIXBUF_MODULE_FILE",
+                   "FONTCONFIG_PATH", "FONTCONFIG_FILE"}) {
+    args.emplace_back("-u");
+    args.emplace_back(key);
+  }
+  string data = g_getenv("XDG_DATA_DIRS") ? g_getenv("XDG_DATA_DIRS") : "";
+  if (auto app = g_getenv("APPDIR");
+      app && data.starts_with(string(app) + "/usr/share:"))
+    args.push_back("XDG_DATA_DIRS=" + data.substr(data.find(':') + 1));
+  args.push_back(string("PATH=") + g_get_home_dir() + "/.local/bin:" +
+                 (g_getenv("PATH") ? g_getenv("PATH") : "/usr/bin:/bin"));
+  args.push_back(exe);
+  if (!profile.empty()) {
+    args.emplace_back("--profile");
+    args.push_back(profile);
+  }
+  if (setup) {
+    args.emplace_back("model");
+    setup = false;
+  } else if (!id.empty()) {
+    args.emplace_back("--resume");
+    args.push_back(id);
+  }
+  vector<char *> argv;
+  for (auto &arg : args)
+    argv.push_back(arg.data());
+  argv.push_back(nullptr);
+  status("Hermes · local");
+  vte_terminal_spawn_async(
+      term, VTE_PTY_DEFAULT, g_get_home_dir(), argv.data(), nullptr,
+      G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, -1, nullptr,
+      [](VteTerminal *t, GPid, GError *e, gpointer) {
+        if (t && e) {
+          g_object_set_data(G_OBJECT(t), "exited", GINT_TO_POINTER(1));
+          if (terminal == t)
+            status(e->message);
+        }
+      },
+      nullptr);
+}
+
+} // namespace hermes

@@ -1,5 +1,5 @@
 #pragma once
-#include "transport.hpp"
+#include "conpty.hpp"
 #include <vterm.h>
 using Cell = VTermScreenCell;
 VTerm *vt = nullptr;
@@ -27,8 +27,36 @@ COLORREF paintColor(VTermColor c) {
   vterm_screen_convert_color_to_rgb(screen, &c);
   return RGB(c.rgb.red, c.rgb.green, c.rgb.blue);
 }
+// VTerm callbacks are synchronous. Swap the complete screen state while
+// decoding output from the background provider, including terminal replies.
+struct Parked {
+  VTerm *vt = nullptr;
+  VTermScreen *screen = nullptr;
+  deque<vector<Cell>> history;
+  int anchor = -1, endSel = -1, offset = 0;
+  bool cursor = true;
+} parked;
+void exchangeScreens() {
+  swap(vt, parked.vt);
+  swap(screen, parked.screen);
+  swap(history, parked.history);
+  swap(anchor, parked.anchor);
+  swap(endSel, parked.endSel);
+  swap(offset, parked.offset);
+  swap(cursor, parked.cursor);
+}
+bool background = false;
+string cloudLabel, cloudId;
+void cloudStatus(string s) {
+  cloudLabel = s;
+  if (!hermes::selected)
+    status(s);
+}
 void input(string data) {
-  if (active && !data.empty())
+  if (hermes::selected != background) {
+    if (hermes::running && !data.empty())
+      hermes::running->send(move(data));
+  } else if (active && !data.empty())
     active->send({{"type", "input"}, {"data", data}});
   offset = 0;
   anchor = -1;
@@ -95,17 +123,20 @@ void resizeTerm() {
   offset = 0;
   if (vt)
     vterm_set_size(vt, rows, cols);
+  if (hermes::running)
+    hermes::running->resize(hermes::running->pc, {SHORT(cols), SHORT(rows)});
+  if (parked.vt) {
+    exchangeScreens();
+    background = true;
+    vterm_set_size(vt, rows, cols);
+    background = false;
+    exchangeScreens();
+  }
   if (active)
     active->send({{"type", "resize"}, {"cols", cols}, {"rows", rows}});
   InvalidateRect(term, nullptr, FALSE);
 }
-void openShell(bool bash = false, string sid = "", string path = "") {
-  if (path.empty())
-    path = field(config, "project");
-  if (active) {
-    active->stop();
-    active.reset();
-  }
+void resetScreen() {
   if (vt)
     vterm_free(vt);
   history.clear();
@@ -146,7 +177,27 @@ void openShell(bool bash = false, string sid = "", string path = "") {
   vterm_screen_enable_altscreen(screen, 1);
   vterm_screen_reset(screen, 1);
   applyPalette();
-  status("CONNECTING");
+  InvalidateRect(term, nullptr, FALSE);
+}
+void openLocal(string id = "", bool setup = false) {
+  if (hermes::running) {
+    hermes::running->stop();
+    hermes::running.reset();
+  }
+  resetScreen();
+  status("LOCAL HERMES · " + hermes::profile);
+  hermes::start(cols, rows, id, setup);
+}
+void openShell(bool bash = false, string sid = "", string path = "") {
+  if (path.empty())
+    path = field(config, "project");
+  if (active) {
+    active->stop();
+    active.reset();
+  }
+  cloudId.clear();
+  resetScreen();
+  cloudStatus("CONNECTING");
   SetFocus(term);
   InvalidateRect(term, nullptr, FALSE);
   startSocket(cloudcli::initialize(path, sid, bash, !bash, cols, rows,
@@ -158,6 +209,8 @@ void output(string data) {
     return;
   vterm_input_write(vt, data.data(), data.size());
   vterm_screen_flush_damage(screen);
+  if (background || hermes::selected)
+    return;
   if (data.find("› ") != string::npos)
     status("READY");
   else if (data.find("Thinking") != string::npos)
@@ -168,6 +221,34 @@ void output(string data) {
     status("TALKING");
   InvalidateRect(term, nullptr, FALSE);
 }
+void feedProvider(bool local, string data) {
+  bool hidden = local != hermes::selected;
+  if (hidden) {
+    exchangeScreens();
+    background = true;
+  }
+  try {
+    output(move(data));
+  } catch (...) {
+    if (hidden) {
+      exchangeScreens();
+      background = false;
+    }
+    throw;
+  }
+  if (hidden) {
+    exchangeScreens();
+    background = false;
+  } else
+    InvalidateRect(term, nullptr, FALSE);
+}
+void cloudOutput(string id, string data) {
+  cloudId = id;
+  if (!hermes::selected)
+    viewSession(id);
+  feedProvider(false, move(data));
+}
+void hermes::receive(string data) { feedProvider(true, move(data)); }
 Cell cellAt(int y, int x) {
   Cell c{};
   y -= offset;
@@ -229,7 +310,8 @@ void paintTerminal() {
       double ratio = min(double(r.right) / w, double(r.bottom) / h);
       w = int(w * ratio);
       h = int(h * ratio);
-      g.DrawImage(wallpaper.get(), int(r.right - w) / 2, int(r.bottom - h) / 2, w, h);
+      g.DrawImage(wallpaper.get(), int(r.right - w) / 2, int(r.bottom - h) / 2,
+                  w, h);
       Gdiplus::SolidBrush shade(Gdiplus::Color(194, 9, 7, 9));
       g.FillRectangle(&shade, 0, 0, int(r.right), int(r.bottom));
     } else
