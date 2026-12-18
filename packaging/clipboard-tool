@@ -1,0 +1,5 @@
+#!/bin/sh
+# Only the helper should load NeuralDeck's libraries, never the provider.
+lib=${0%/*}/..
+export LD_LIBRARY_PATH="$lib"
+exec "$lib/clipboard-tools/${0##*/}" "$@"

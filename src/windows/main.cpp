@@ -56,9 +56,13 @@ enum Id {
   DeviceCode,
   MinWindow,
   MaxWindow,
-  CloseWindowId
+  CloseWindowId,
+  FileTab, FileUp, FileCurrent, FileReload, FileCreate, FolderCreate,
+  FileRename, FileCopy, FileDelete, FileRows, FilePath, FileText
 };
-enum class Mode { Shell, SignIn, Picker, Commands, Compose, Rename };
+enum class Mode { Shell, SignIn, Picker, Commands, Compose, Rename, FileName };
+bool filesVisible=false;
+
 Mode mode = Mode::Shell;
 providers::Id loginPage = providers::Cloud;
 map<int, HWND> widgets;
@@ -76,6 +80,7 @@ bool authenticated = false, busy = false;
 HBRUSH brush;
 unique_ptr<Gdiplus::Bitmap> preview, bar, side;
 int W, H;
+int fileHeight(){return filesVisible?min(320,H/3):0;}
 updates::State updateState;
 #include "chrome.hpp"
 HWND ctl(int id) { return widgets.at(id); }
@@ -189,7 +194,7 @@ void layout(bool switching = false) {
     }
     place(Apply, W - 192, H - 60, 160, 36);
     place(Close, 32, H - 60, 110, 36);
-  } else if (mode == Mode::Compose || mode == Mode::Rename) {
+  } else if (mode == Mode::Compose || mode == Mode::Rename || mode == Mode::FileName) {
     place(PanelTitle, 60, H / 2 - 82, W - 120, 32);
     place(Draft, 60, H / 2 - 35, W - 120, 38);
     place(Apply, W - 240, H / 2 + 23, 180, 36);
@@ -226,8 +231,20 @@ void layout(bool switching = false) {
       place(Reveal, 0, H / 2 - 26, 21, 52);
     int dx = themeName == L"Acid Burn" ? acid::side : 0;
     int dy = dx ? acid::cap : 0;
-    place(999, x + dx, 48 + dy, W - x - 2 * dx, H - 75 - 2 * dy);
-    place(Footer, x, H - 26, W - x, 26);
+    place(999, x + dx, 48 + dy, W - x - 2 * dx, H - 75 - 2 * dy - fileHeight());
+    if(filesVisible){
+      int y=H-26-fileHeight(),width=W-x;
+      place(FilePath,x+4,y,width-8,22);
+      int pos=x;
+      for(int i=FileUp;i<=FileDelete;++i){
+        int next=x+width*(i-FileUp+1)/8;
+        place(i,pos,y+23,next-pos-2,26);pos=next;
+      }
+      place(FileRows,x,y+52,width*2/5,fileHeight()-54);
+      place(FileText,x+width*2/5+5,y+52,width-width*2/5-6,fileHeight()-54);
+    }
+    place(FileTab,x,H-26,90,26);
+    place(Footer, x+92, H - 26, W - x-92, 26);
   }
   RedrawWindow(mainWin, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
@@ -236,8 +253,11 @@ void showMode(Mode next, int focus) {
   layout(true);
   SetFocus(ctl(focus));
 }
+#include "file_panel.hpp"
 unique_ptr<Gdiplus::Bitmap> imageFor(wstring name) {
   auto path = root / L"themes" / (name + L".png");
+  if (name.ends_with(L".screen") && !fs::exists(path))
+    path.replace_extension(L".jpg");
   if (!fs::exists(path))
     return {};
   auto pic = make_unique<Gdiplus::Bitmap>(path.c_str());
@@ -583,7 +603,9 @@ void changeTab(providers::Id target) {
       viewSession({});
     exchangeScreens(providers::current);
     exchangeScreens(target);
+    ++pasteGeneration;
     providers::current = target;
+    resetFiles();
     if (target == providers::Cloud)
       viewSession(cloudId);
   }
@@ -805,6 +827,7 @@ void help() {
   showMode(Mode::Commands, Query);
 }
 void action(int id) {
+  if(id>=FileTab && id<=FileDelete)return filePanel::command(id);
   switch (id) {
   case MinWindow:
     ShowWindow(mainWin, SW_MINIMIZE);
@@ -1011,6 +1034,10 @@ void action(int id) {
         active.reset();
       }
       cloudId.clear();
+      cloudPath.clear();
+      filesVisible=false;
+      put(FileTab,L"Files  ▲");
+      filePanel::contents={};
       cloudLabel.clear();
       if (providers::local())
         exchangeScreens(providers::Cloud);
@@ -1112,6 +1139,8 @@ void action(int id) {
       paste(cmd.substr(0, cmd.find(' ')) + " ");
     } else if (mode == Mode::Compose)
       paste(utf(text(Draft)));
+    else if (mode==Mode::FileName && filePanel::dialogGeneration==filePanel::generation)
+      filePanel::loadDir(filePanel::contents.location,filePanel::pending,filePanel::selected(),utf(text(Draft)));
     else if (mode == Mode::Rename && !text(Draft).empty())
       api(base + escape(renameId), [](J) { refresh(); }, "PUT",
           {{"summary", utf(text(Draft))}});
@@ -1149,6 +1178,18 @@ void initialize() {
   button(Reveal, L"▶");
   edit(Search);
   list(Sessions);
+  button(FileTab,L"Files  ▲");
+  button(FileUp,L"Up");
+  button(FileCurrent,L"Current");
+  button(FileReload,L"Refresh");
+  button(FileCreate,L"+ File");
+  button(FolderCreate,L"+ Folder");
+  button(FileRename,L"Rename");
+  button(FileCopy,L"Copy path");
+  button(FileDelete,L"Delete");
+  list(FileRows);
+  add(FilePath,L"STATIC",L"",SS_PATHELLIPSIS|SS_NOPREFIX);
+  add(FileText,L"EDIT",L"",ES_MULTILINE|ES_READONLY|WS_VSCROLL);
   add(Footer, L"STATIC", L"", SS_CENTERIMAGE);
   add(Title, L"STATIC", L"> NEURALDECK    /    CloudCLI sign in",
       SS_CENTERIMAGE);
@@ -1231,6 +1272,8 @@ bool shortcut(MSG &m) {
     }
     return false;
   }
+  if(GetFocus()==ctl(FileRows) && k==VK_RETURN){filePanel::openItem();return true;}
+  if(GetFocus()==ctl(FileRows) && k==VK_DELETE){action(FileDelete);return true;}
   switch (k) {
   case VK_F8: {
     auto next = providers::next(hasHermes, hasCopilot);
@@ -1307,7 +1350,9 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
       return 0;
     case WM_COMMAND: {
       int id = LOWORD(k), evt = HIWORD(k);
-      if (id == Saved && evt == CBN_SELCHANGE)
+      if(id==FileRows && evt==LBN_DBLCLK)filePanel::openItem();
+      else if(id==FileRows && evt==LBN_SELCHANGE)filePanel::describe();
+      else if (id == Saved && evt == CBN_SELCHANGE)
         selectLogin();
       else if (id == Sessions && evt == LBN_SELCHANGE) {
         int i = SendMessageW(ctl(Sessions), LB_GETCURSEL, 0, 0);
@@ -1356,7 +1401,7 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
           imageDraw(dc, side.get(), {0, 48, 285, H});
         int x = config.value("show_sessions", true) ? 285 : 22;
         if (themeName == L"Acid Burn")
-          acidTrim(dc, x, W - x, H - 75);
+          acidTrim(dc, x, W - x, H - 75 - fileHeight());
         int width = min(460, W - 792);
         int left = 190 + (W - 792 - width) / 2;
         if (width > 0)

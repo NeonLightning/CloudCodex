@@ -56,7 +56,15 @@ static gboolean draw(GtkWidget *w, cairo_t *c, gpointer data) {
     cairo_surface_set_device_scale(layer.surface, scale, scale);
     auto painter = cairo_create(layer.surface);
     bool logo = themeName == "Acid Burn" && key == "screen";
-    if (logo) {
+    bool portrait = key == "screen" && str(theme, "screen_layout") == "right-fade";
+    if (portrait) {
+      auto base = color(str(theme, "background"));
+      gdk_cairo_set_source_rgba(painter, &base);
+      cairo_paint(painter);
+      double ratio = min(double(width) / iw, double(height) / ih);
+      cairo_translate(painter, width - iw * ratio, (height - ih * ratio) / 2);
+      cairo_scale(painter, ratio, ratio);
+    } else if (logo) {
       cairo_set_source_rgb(painter, .035, .027, .035);
       cairo_paint(painter);
       double ratio = min(double(width) / iw, double(height) / ih);
@@ -65,7 +73,15 @@ static gboolean draw(GtkWidget *w, cairo_t *c, gpointer data) {
     } else
       cairo_scale(painter, double(width) / iw, double(height) / ih);
     cairo_set_source_surface(painter, surface, 0, 0);
-    cairo_paint_with_alpha(painter, logo ? .24 : 1.);
+    if (portrait) {
+      auto mask = cairo_pattern_create_linear(0, 0, iw, 0);
+      cairo_pattern_add_color_stop_rgba(mask, 0, 0, 0, 0, 0);
+      cairo_pattern_add_color_stop_rgba(mask, .45, 0, 0, 0, .30);
+      cairo_pattern_add_color_stop_rgba(mask, 1, 0, 0, 0, .42);
+      cairo_mask(painter, mask);
+      cairo_pattern_destroy(mask);
+    } else
+      cairo_paint_with_alpha(painter, logo ? .24 : 1.);
     cairo_destroy(painter);
   }
   cairo_set_source_surface(c, layer.surface, 0, 0);
@@ -275,6 +291,14 @@ void applyTheme() {
     images.clear();
     for (string kind : {"bar", "sidebar", "screen"}) {
       auto f = homeDir / "themes" / (themeName + "." + kind + ".png");
+      if (kind == "screen" && !fs::exists(f)) {
+        f.replace_extension(".jpg");
+        if (fs::exists(f)) {
+          g_autoptr(GdkPixbuf) pix = gdk_pixbuf_new_from_file(f.c_str(), nullptr);
+          if (pix) images[kind] = gdk_cairo_surface_create_from_pixbuf(pix, 1, nullptr);
+        }
+        continue;
+      }
       if (fs::exists(f)) {
         auto s = cairo_image_surface_create_from_png(f.c_str());
         if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) {
@@ -330,6 +354,7 @@ void applyTheme() {
     if (themeName == "Cereal Killer")
       cssData += "#terminal-scroll slider {background:linear-gradient(to right,"
                  "#ea5839 0%,#ffbe0a 32%,#ffbe0a 68%,#ea5839 100%);}";
+    cssData += "#file-list, #file-preview text {background:"+track+";color:"+hover+";} #file-list:selected {background:"+thumb+";color:"+track+";} #files-tab {padding: 1px 10px; min-height: 20px;}";
     cssData += windowStyle(themeName);
     gtk_css_provider_load_from_data(provider, cssData.c_str(), -1, nullptr);
     gtk_label_set_text(GTK_LABEL(brand),

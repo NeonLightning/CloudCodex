@@ -84,3 +84,5 @@ void loadSkills();
 void sessionMenu(GtkListBoxRow *row, GdkEvent *event);
 
 inline GtkWidget *activityLabel = nullptr;
+void resetFiles();
+void filePanel(GtkWidget *deck, GtkWidget *viewport, GtkWidget *footer);

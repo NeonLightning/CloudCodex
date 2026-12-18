@@ -1,3 +1,4 @@
+#include "terminal_widget.hpp"
 #include "window_size.hpp"
 #include "linux_update.hpp"
 #include "protocol.hpp"
@@ -190,6 +191,7 @@ static void accountAction() {
   unread::active.clear();
   ++account;
   if (providers::local()) {
+    resetFiles();
     dropCloudTerminal();
     skills = J::array();
     status("CloudCLI signed out");
@@ -205,7 +207,7 @@ static void accountAction() {
   // A fresh login process drops the old terminal, session list and callbacks.
   unsetenv("NEURALDECK_REATTACH");
   unsetenv("NEURALDECK_REATTACH_PROJECT");
-  gtk_widget_destroy(termWidget);
+  destroyTerminalWidget(termWidget);
   execl("/proc/self/exe", "neuraldeck", "--login", nullptr);
   gtk_main_quit();
 }
@@ -708,7 +710,6 @@ int desktop() {
   frameBox = box(true, 0);
   css(frameBox, "terminal-frame");
   auto viewport = box(false, 0);
-  pack(deck, viewport, true);
   pack(viewport, frameBox, true);
   auto rail = box(true, 0);
   css(rail, "terminal-rail");
@@ -743,6 +744,7 @@ int desktop() {
   statusLabel = label("");
   auto footer = box(false, 10);
   css(footer, "status");
+  filePanel(deck,viewport,footer);
   activityLabel = label("");
   gtk_label_set_width_chars(GTK_LABEL(activityLabel), 13);
   pack(footer, activityLabel);

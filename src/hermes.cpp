@@ -127,8 +127,19 @@ void spawn(VteTerminal *term, const string &id) {
   if (auto app = g_getenv("APPDIR");
       app && data.starts_with(string(app) + "/usr/share:"))
     args.push_back("XDG_DATA_DIRS=" + data.substr(data.find(':') + 1));
-  args.push_back(string("PATH=") + g_get_home_dir() + "/.local/bin:" +
-                 (g_getenv("PATH") ? g_getenv("PATH") : "/usr/bin:/bin"));
+  string path = string(g_get_home_dir()) + "/.local/bin:" +
+                (g_getenv("PATH") ? g_getenv("PATH") : "/usr/bin:/bin");
+  // Both portable runtimes keep clipboard helpers beside their libraries.
+  if (g_getenv("APPDIR") || g_getenv("NEURALDECK_APPDIR")) {
+    std::error_code ec;
+    auto dir = fs::read_symlink("/proc/self/exe", ec).parent_path();
+    if (g_getenv("APPDIR"))
+      dir = dir.parent_path() / "lib";
+    auto helpers = dir / "clipboard-bin";
+    if (!ec && access(helpers.c_str(), X_OK) == 0)
+      path = helpers.string() + ":" + path;
+  }
+  args.push_back("PATH=" + path);
   args.push_back(exe);
   if (!github && !profile.empty()) {
     args.emplace_back("--profile");
@@ -150,7 +161,8 @@ void spawn(VteTerminal *term, const string &id) {
   vte_terminal_spawn_async(
       term, VTE_PTY_DEFAULT, g_get_home_dir(), argv.data(), nullptr,
       G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, -1, nullptr,
-      [](VteTerminal *t, GPid, GError *e, gpointer) {
+      [](VteTerminal *t, GPid pid, GError *e, gpointer) {
+        if (t && !e) g_object_set_data(G_OBJECT(t),"local-pid",GINT_TO_POINTER(pid));
         if (t && e) {
           g_object_set_data(G_OBJECT(t), "exited", GINT_TO_POINTER(1));
           if (terminal == t)

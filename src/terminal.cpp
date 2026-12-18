@@ -1,3 +1,5 @@
+#include "linux_paste.hpp"
+#include "terminal_widget.hpp"
 #include "transcript_scroll.hpp"
 #include "ui.hpp"
 namespace {
@@ -45,7 +47,7 @@ gboolean press(GtkWidget *w, GdkEventButton *e, gpointer) {
   menuEntry(m, "Copy", [] {
     vte_terminal_copy_clipboard_format(terminal, VTE_FORMAT_TEXT);
   });
-  menuEntry(m, "Paste", [] { vte_terminal_paste_clipboard(terminal); });
+  menuEntry(m, "Paste", [] { clipboard::paste(); });
   popup(m, (GdkEvent *)e, w);
   return true;
 }
@@ -62,7 +64,7 @@ gboolean keys(GtkWidget *, GdkEventKey *e, gpointer) {
   if ((key == GDK_KEY_v && (mod == GDK_CONTROL_MASK ||
                             mod == (GDK_CONTROL_MASK | GDK_SHIFT_MASK))) ||
       (key == GDK_KEY_Insert && mod == GDK_SHIFT_MASK)) {
-    vte_terminal_paste_clipboard(terminal);
+    clipboard::paste();
     return true;
   }
   if (key == GDK_KEY_c && mod == (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) {
@@ -273,6 +275,7 @@ void initPaging() {
 }
 
 void toggleTerminal(providers::Id target) {
+  ++clipboard::generation;
   if (!providers::local()) {
     cloudConnected = connected;
     cloudState = gtk_label_get_text(GTK_LABEL(activityLabel));
@@ -293,6 +296,7 @@ void toggleTerminal(providers::Id target) {
     return;
   }
   bindScroll();
+  resetFiles();
   applyTheme();
   gtk_widget_show(termWidget);
   gtk_widget_grab_focus(termWidget);
@@ -312,7 +316,7 @@ bool hasParkedTerminal() { return parked[providers::Hermes] || parked[providers:
 
 void dropCloudTerminal() {
   if (providers::local() && parked[providers::Cloud]) {
-    gtk_widget_destroy(parked[providers::Cloud]);
+    destroyTerminalWidget(parked[providers::Cloud]);
     parked[providers::Cloud]=nullptr;
     cloudSession.clear();
     cloudConnected=false;
@@ -344,12 +348,15 @@ void openLocal(string sid, string profile, bool setup) {
 }
 
 void openTerminal(string path, string sid, string mode) {
+  ++clipboard::generation;
   resetActivity();
   if (mode != "local")
     cloudSession = sid;
   if (termWidget)
-    gtk_widget_destroy(termWidget);
+    destroyTerminalWidget(termWidget);
   termWidget = vte_terminal_new();
+  g_object_set_data_full(G_OBJECT(termWidget),"session-path",g_strdup(path.c_str()),g_free);
+  g_signal_connect(termWidget, "notify::current-directory-uri", G_CALLBACK(+[](GtkWidget *w, GParamSpec *, gpointer) { if(w == termWidget) resetFiles(); }), nullptr);
   terminal = VTE_TERMINAL(termWidget);
   pack(frameBox, termWidget, true);
   vte_terminal_set_scrollback_lines(terminal, 10000);
@@ -357,6 +364,8 @@ void openTerminal(string path, string sid, string mode) {
   vte_terminal_set_scroll_on_keystroke(terminal, TRUE);
   bool paged = mode == "codex" || mode == "reattach" ||
                (mode == "local" && providers::copilot() && !hermes::setup);
+  if (paged || (mode == "local" && !hermes::setup))
+    g_object_set_data(G_OBJECT(termWidget), "image-paste", GINT_TO_POINTER(1));
   if (paged) {
     position() = {};
     dragging = false;
@@ -380,6 +389,7 @@ void openTerminal(string path, string sid, string mode) {
         }), termWidget, G_CONNECT_DEFAULT);
   }
   bindScroll();
+  resetFiles();
   vte_terminal_set_allow_hyperlink(terminal, true);
   auto re = vte_regex_new_for_match(R"link((?i)https?://[^\s<>"'`]+)link", -1,
                                     VTE_REGEX_FLAGS_DEFAULT | 0x400, nullptr);

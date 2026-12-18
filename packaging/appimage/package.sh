@@ -28,7 +28,8 @@ cp "$pixbuf/2.10.0/loaders/libpixbufloader_svg.so" "$lib/"
 # Resolve the loader through AppRun's library path, independent of the mount point.
 "$pixbuf/gdk-pixbuf-query-loaders" "$lib/libpixbufloader_svg.so" |
     sed 's@^".*/libpixbufloader_svg.so"@"libpixbufloader_svg.so"@' > "$lib/loaders.cache"
-ldd obj/neuraldeck "$lib/libpixbufloader_svg.so" "$lib/gio/modules/libgiognutls.so" | awk '$2=="=>" && $3 ~ /^\// {print $3}' | sort -u |
+bash /src/packaging/clipboard.sh "$lib"
+ldd obj/neuraldeck "$lib"/clipboard-tools/* "$lib/libpixbufloader_svg.so" "$lib/gio/modules/libgiognutls.so" | awk '$2=="=>" && $3 ~ /^\// {print $3}' | sort -u |
 while read -r file; do
     case "${file##*/}" in
         libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|libresolv.so.*|libutil.so.*|librt.so.*|ld-linux*) continue ;;

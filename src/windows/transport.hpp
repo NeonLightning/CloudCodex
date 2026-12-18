@@ -158,7 +158,8 @@ struct Handle {
 struct Request {
   Handle session, connection, request;
   Request(string url, string token, string method, string payload = "",
-          bool socket = false, bool releaseDownload = false) {
+          bool socket = false, bool releaseDownload = false,
+          string contentType = "application/json") {
     auto address = wide(url);
     URL_COMPONENTS u{};
     u.dwStructSize = sizeof(u);
@@ -193,7 +194,7 @@ struct Request {
       check(WinHttpSetOption(request.p, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET,
                              nullptr, 0),
             "WebSocket upgrade unavailable");
-    wstring headers = L"Content-Type: application/json\r\n";
+    wstring headers = L"Content-Type: " + wide(contentType) + L"\r\n";
     if (!token.empty())
       headers += L"Authorization: Bearer " + wide(token) + L"\r\n";
     check(WinHttpSendRequest(request.p, headers.c_str(), -1,

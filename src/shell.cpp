@@ -1,4 +1,5 @@
 #include "client.hpp"
+#include "files.hpp"
 #include "protocol.hpp"
 #include <sys/signalfd.h>
 namespace {
@@ -33,6 +34,10 @@ void message(SoupWebsocketConnection *, int type, GBytes *b, gpointer) {
   // CloudCLI emits auth_url for ordinary links too. Only terminal output
   // and connection events should drive the activity indicator.
   if (kind == "output") {
+    if(auto cwd=files::welcome(data); !cwd.empty()) {
+      g_autofree auto uri=g_filename_to_uri(cwd.c_str(),nullptr,nullptr);
+      if(uri)cout<<"\033]7;"<<uri<<"\007";
+    }
     cout << data << flush;
   } else if (kind == "error") {
     cerr << str(o, "message", "CloudCLI error") << endl;

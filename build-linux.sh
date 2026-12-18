@@ -74,7 +74,10 @@ fi
 if [[ "$target" == compact ]]; then exit 0; fi
 
 rm -f "$payload/compact"
-ldd build/neuraldeck "$payload/gio/libgiognutls.so" | awk '$2=="=>" && $3 ~ /^\// {print $3}' | sort -u |
+bash packaging/clipboard.sh "$payload"
+install -Dm644 /usr/share/licenses/spdx/GPL-2.0-only.txt "$payload/licenses/xclip/COPYING"
+install -Dm644 /usr/share/licenses/spdx/GPL-3.0-or-later.txt "$payload/licenses/wl-clipboard/COPYING"
+ldd build/neuraldeck "$payload"/clipboard-tools/* "$payload/gio/libgiognutls.so" | awk '$2=="=>" && $3 ~ /^\// {print $3}' | sort -u |
 while read -r file; do
     case "${file##*/}" in
         libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|libresolv.so.*|libutil.so.*|librt.so.*|ld-linux*) continue ;;

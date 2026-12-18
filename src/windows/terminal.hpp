@@ -1,6 +1,9 @@
 #pragma once
 #include "conpty.hpp"
 #include <vterm.h>
+#include "../files.hpp"
+string cloudPath;
+void resetFiles();
 #include "../transcript_scroll.hpp"
 bool sampleDirty = false;
 using Cell = VTermScreenCell;
@@ -91,6 +94,10 @@ wstring clipboard() {
   }
   return value;
 }
+unsigned pasteGeneration = 0;
+bool localSetup[providers::Count]{};
+#include "image_paste.hpp"
+
 void copyText(wstring value) {
   if (!OpenClipboard(mainWin))
     return;
@@ -187,6 +194,7 @@ void resizeTerm() {
   InvalidateRect(term, nullptr, FALSE);
 }
 void resetScreen(bool supportsPaging) {
+  ++pasteGeneration;
   paged = supportsPaging;
   alternate = false;
   pageDrag = -1;
@@ -248,10 +256,12 @@ void openLocal(string id = "", bool setup = false) {
     hermes::running()->stop();
     hermes::running().reset();
   }
+  localSetup[providers::current] = setup;
   resetScreen(providers::copilot() && !setup);
   status(providers::copilot() ? "LOCAL COPILOT"
                               : "LOCAL HERMES · " + hermes::profile);
   hermes::start(cols, rows, id, setup);
+  resetFiles();
 }
 void openShell(bool bash = false, string sid = "", string path = "") {
   if (path.empty())
@@ -261,6 +271,8 @@ void openShell(bool bash = false, string sid = "", string path = "") {
     active.reset();
   }
   cloudId.clear();
+  cloudPath=path;
+  resetFiles();
   resetScreen(!bash);
   cloudStatus("CONNECTING");
   SetFocus(term);
@@ -309,6 +321,10 @@ void feedProvider(providers::Id provider, string data) {
     InvalidateRect(term, nullptr, FALSE);
 }
 void cloudOutput(string id, string data) {
+  if(auto cwd=files::welcome(data); !cwd.empty() && cwd!=cloudPath){
+    cloudPath=cwd;
+    if(!providers::local())resetFiles();
+  }
   cloudId = id;
   if (!providers::local())
     viewSession(id);
@@ -398,7 +414,22 @@ void paintTerminal() {
   fill(dc, r, bg);
   if (wallpaper) {
     Gdiplus::Graphics g(dc);
-    if (themeName == L"Acid Burn") {
+    if (field(theme, "screen_layout") == "right-fade") {
+      int w = wallpaper->GetWidth(), h = wallpaper->GetHeight();
+      double ratio = min(double(r.right) / w, double(r.bottom) / h);
+      w = max(1, int(w * ratio));
+      h = max(1, int(h * ratio));
+      Gdiplus::Rect rect(int(r.right) - w, (int(r.bottom) - h) / 2, w, h);
+      g.DrawImage(wallpaper.get(), rect);
+      auto shade = [](BYTE a) {
+        return Gdiplus::Color(a, GetRValue(bg), GetGValue(bg), GetBValue(bg));
+      };
+      Gdiplus::LinearGradientBrush fade(rect, shade(255), shade(148),
+                                       Gdiplus::LinearGradientModeHorizontal);
+      Gdiplus::REAL blend[] = {0, .71f, 1}, stops[] = {0, .45f, 1};
+      fade.SetBlend(blend, stops, 3);
+      g.FillRectangle(&fade, rect);
+    } else if (themeName == L"Acid Burn") {
       int w = wallpaper->GetWidth(), h = wallpaper->GetHeight();
       double ratio = min(double(r.right) / w, double(r.bottom) / h);
       w = int(w * ratio);
@@ -597,7 +628,7 @@ LRESULT CALLBACK terminalProc(HWND w, UINT m, WPARAM k, LPARAM l) {
     if (id == 1 && anchor >= 0)
       copyText(rangeText(anchor, endSel));
     if (id == 2)
-      paste(utf(clipboard()));
+      pasteClipboard();
     return 0;
   }
   case WM_KEYDOWN: {
@@ -609,7 +640,7 @@ LRESULT CALLBACK terminalProc(HWND w, UINT m, WPARAM k, LPARAM l) {
       return 0;
     }
     if ((ctrl && k == 'V') || (shift && k == VK_INSERT)) {
-      paste(utf(clipboard()));
+      pasteClipboard();
       return 0;
     }
     if (paging() && !ctrl && !shift && (k == VK_PRIOR || k == VK_NEXT)) {

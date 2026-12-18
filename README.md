@@ -14,7 +14,7 @@ Close the old app first. The Linux AppImage imports the previous configuration o
 
 ## Download
 
-Choose one package from the [latest release](https://github.com/NeonLightning/NeuralDeck/releases/latest). The packages include [20 themes](THEMES.md), preview images, and fonts.
+Choose one package from the [latest release](https://github.com/NeonLightning/NeuralDeck/releases/latest). The packages include [21 themes](THEMES.md), preview images, and fonts.
 
 | Platform | Package | When to choose it |
 | --- | --- | --- |
@@ -101,6 +101,13 @@ Selecting a saved Hermes or Copilot session immediately replaces the active term
 
 Refresh with **F5** to see new activity. An alternate icon, dot or Windows asterisk marks sessions with activity since you last opened them. NeuralDeck treats the first list as read and keeps encrypted read times on this device until sign-out. CloudCLI supplies activity timestamps, so changes other than messages can also trigger a marker.
 
+Click **Files** on the bottom bar to open or close the file manager below the terminal. On Linux, drag the divider to resize it. **Current** returns to the terminal’s working folder. When a shell does not report directory changes, NeuralDeck uses its starting folder.
+
+- Double-click a folder to enter it or a text file to preview it (up to 256 KiB). Use **Up** to go back a level.
+- Use **+ File**, **+ Folder**, **Rename**, or **Copy path**. **Delete** and the Delete key ask for confirmation first.
+- Codex and Bash browse the CloudCLI server. File operations are limited to registered projects and the entries CloudCLI exposes. Remote deletion is permanent, including a folder’s contents.
+- Hermes and Copilot browse local files. Linux moves deleted items to Trash. Windows requests the Recycle Bin when available.
+
 Right-click a session to pin, rename, fork, archive, delete, or copy its ID. Use **Hide** to collapse the sidebar and the arrow tab to bring it back. **Settings** lets you override the theme font.
 
 Click **?** beside **NEURALDECK** for the full shortcut list.
@@ -115,8 +122,14 @@ Click **?** beside **NEURALDECK** for the full shortcut list.
 | F7 | Draft text locally, then press Enter to paste it for review |
 | F8 | Cycle through Codex, Hermes and Copilot |
 | Ctrl + Shift + C | Copy selected terminal text |
-| Ctrl + V | Paste |
+| Ctrl + V, Ctrl + Shift + V or Shift + Insert | Paste text or an image |
 | Ctrl + C | Interrupt the running command |
+
+### Paste a screenshot
+
+Copy an image (on Linux you can also copy a single PNG or JPEG file in your file manager), then use a paste shortcut or right-click **Paste** in the terminal. In Codex, NeuralDeck uploads the PNG to your CloudCLI server **as soon as you paste**, even if you discard the draft. Wait for the upload to finish before pressing Enter. The PNG limit is 10 MiB.
+
+Hermes and Copilot use their own local image paste commands. The full Linux archive and AppImage include `wl-clipboard` for Wayland and `xclip` for X11. For compact and system builds, install the tool for your desktop. Bash and sign-in screens use text paste.
 
 ## Privacy and updates
 
@@ -144,7 +157,7 @@ Build on Linux with a C++20 compiler. The scripts place packages and unpacked ap
 
 ### Linux
 
-Install CMake, pkg-config, GTK 3, VTE 2.91, libsoup 3, glib-networking, libsodium, SQLite 3, Fontconfig, nlohmann-json, binutils, tar, gzip, xz and zstd. The packaging script uses the Arch Linux library layout.
+Install CMake, pkg-config, GTK 3, VTE 2.91, libsoup 3, glib-networking, libsodium, SQLite 3, Fontconfig, nlohmann-json, binutils, tar, gzip, xz and zstd. The packaging script uses the Arch Linux library layout. Building the full archive also requires wl-clipboard, xclip and licenses.
 
 ```sh
 ./build-linux.sh compact

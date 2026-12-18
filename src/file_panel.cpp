@@ -1,0 +1,323 @@
+#include "files.hpp"
+#include "ui.hpp"
+
+namespace {
+using namespace files;
+GtkWidget *panel, *split, *toggle, *location, *tree, *preview, *tools, *up,
+    *renameItem, *removeItem, *copyButton, *newFile, *newDir;
+GtkListStore *model;
+Result contents;
+unsigned generation = 0;
+bool busy = false;
+int height = 270;
+
+Location start() {
+  Location loc;
+  loc.local = providers::local();
+  if (!termWidget)
+    return loc;
+  if (auto uri = vte_terminal_get_current_directory_uri(terminal)) {
+    g_autofree auto path = g_filename_from_uri(uri, nullptr, nullptr);
+    if (path)
+      loc.path = path;
+  }
+  if (loc.local) {
+    int pid =
+        GPOINTER_TO_INT(g_object_get_data(G_OBJECT(termWidget), "local-pid"));
+    if (pid > 0 && !g_object_get_data(G_OBJECT(termWidget), "exited")) {
+      error_code ec;
+      auto cwd = fs::read_symlink("/proc/" + to_string(pid) + "/cwd", ec);
+      if (!ec)
+        loc.path = cwd.string();
+    }
+    if (loc.path.empty())
+      loc.path = g_get_home_dir();
+  } else if (loc.path.empty()) {
+    auto path = static_cast<char *>(
+        g_object_get_data(G_OBJECT(termWidget), "session-path"));
+    if (path)
+      loc.path = path;
+  }
+  return loc;
+}
+void message(const string &s) {
+  auto buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(preview));
+  gtk_text_buffer_set_text(buffer, s.c_str(), -1);
+}
+Entry selected() {
+  GtkTreeIter it;
+  auto selection = gtk_tree_view_get_selection(GTK_TREE_VIEW(tree));
+  if (gtk_tree_selection_get_selected(selection, nullptr, &it)) {
+    guint idx;
+    gtk_tree_model_get(GTK_TREE_MODEL(model), &it, 2, &idx, -1);
+    if (idx < contents.entries.size())
+      return contents.entries[idx];
+  }
+  return {};
+}
+void controls() {
+  auto &loc = contents.location;
+  bool has = !selected().name.empty();
+  gtk_widget_set_sensitive(copyButton, has || !loc.path.empty());
+  gtk_widget_set_sensitive(up, !loc.path.empty() && parent(loc) != loc.path);
+  for (auto w : {newFile, newDir})
+    gtk_widget_set_sensitive(w, loc.writable());
+  for (auto w : {removeItem, renameItem})
+    gtk_widget_set_sensitive(w, has && loc.writable());
+}
+void describe() {
+  auto e = selected();
+  if (!e.name.empty())
+    message(e.name + "\n\n" +
+            (e.directory ? "Folder" : to_string(e.size) + " bytes") +
+            "\nDouble-click to open.");
+  else
+    message(contents.message.empty() ? countLabel(contents.entries.size())
+                                     : contents.message);
+  controls();
+}
+void showLocation(const Location &loc) {
+  auto title = string(loc.local ? "Local   " : "CloudCLI   ") + loc.path;
+  gtk_label_set_text(GTK_LABEL(location), title.c_str());
+  gtk_widget_set_tooltip_text(location, title.c_str());
+}
+void perform(Location loc, Op op = Op::List, Entry e = {}, string name = {}) {
+  auto gen = ++generation, login = account;
+  busy = true;
+  gtk_widget_set_sensitive(tools, false);
+  gtk_widget_set_sensitive(tree, false);
+  message("Loading…");
+  auto url = str(config, "url"), token = str(config, "auth_token");
+  thread([=] {
+    Result result;
+    string error;
+    try {
+      auto request = [&](string method, string path, Json body) {
+        g_autoptr(SoupSession) client = soup_session_new();
+        soup_session_set_timeout(client, 30);
+        g_autoptr(SoupMessage) msg =
+            soup_message_new(method.c_str(), (url + path).c_str());
+        if (!msg)
+          throw runtime_error("Invalid CloudCLI address");
+        soup_message_set_flags(msg, SOUP_MESSAGE_NO_REDIRECT);
+        soup_message_headers_replace(soup_message_get_request_headers(msg),
+                                     "Authorization",
+                                     ("Bearer " + token).c_str());
+        if (!body.is_null()) {
+          string data = body.dump();
+          g_autoptr(GBytes) bytes = g_bytes_new(data.data(), data.size());
+          soup_message_set_request_body_from_bytes(msg, "application/json",
+                                                   bytes);
+        }
+        GError *err = nullptr;
+        g_autoptr(GBytes) bytes =
+            soup_session_send_and_read(client, msg, nullptr, &err);
+        return decode(msg, bytes, err);
+      };
+      result = files::run(loc, op, e, name, request);
+    } catch (const exception &ex) {
+      error = ex.what();
+    }
+    auto done =
+        new Action([gen, login, op, error, result = move(result)]() mutable {
+          if (gen != generation || login != account)
+            return;
+          busy = false;
+          gtk_widget_set_sensitive(tools, true);
+          gtk_widget_set_sensitive(tree, true);
+          if (!error.empty()) {
+            message(error);
+            controls();
+            return;
+          }
+          if (op == Op::Preview) {
+            message(result.message);
+            return;
+          }
+          gtk_list_store_clear(model);
+          contents = move(result);
+          showLocation(contents.location);
+          guint i = 0;
+          for (auto &f : contents.entries) {
+            GtkTreeIter it;
+            gtk_list_store_insert_with_values(
+                model, &it, -1, 0,
+                f.directory ? "folder-symbolic" : "text-x-generic-symbolic", 1,
+                f.name.c_str(), 2, i++, -1);
+          }
+          describe();
+        });
+    g_idle_add(
+        [](gpointer p) -> gboolean {
+          unique_ptr<Action> done(static_cast<Action *>(p));
+          (*done)();
+          return G_SOURCE_REMOVE;
+        },
+        done);
+  }).detach();
+}
+void change(Op op) {
+  if (busy)
+    return;
+  auto gen = generation;
+  auto e = selected();
+  auto loc = contents.location;
+  if (!loc.writable() ||
+      ((op == Op::Rename || op == Op::Delete) && e.name.empty()))
+    return;
+  string name;
+  bool accept = false;
+  if (op == Op::Delete) {
+    auto dlg = gtk_message_dialog_new(GTK_WINDOW(win), GTK_DIALOG_MODAL,
+                                      GTK_MESSAGE_WARNING, GTK_BUTTONS_NONE,
+                                      "%s", prompt(loc, e).c_str());
+    decorate(dlg);
+    gtk_dialog_add_buttons(GTK_DIALOG(dlg), "Cancel", GTK_RESPONSE_CANCEL,
+                           loc.local ? "Move to Trash" : "Delete permanently",
+                           GTK_RESPONSE_ACCEPT, nullptr);
+    gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_CANCEL);
+    accept = gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_ACCEPT;
+    gtk_widget_destroy(dlg);
+  } else {
+    auto title = op == Op::Rename   ? "Rename"
+                 : op == Op::Folder ? "New folder"
+                                    : "New file";
+    auto dlg = gtk_dialog_new_with_buttons(
+        title, GTK_WINDOW(win), GTK_DIALOG_MODAL, "Cancel", GTK_RESPONSE_CANCEL,
+        title, GTK_RESPONSE_ACCEPT, nullptr);
+    decorate(dlg);
+    auto entry = gtk_entry_new();
+    gtk_entry_set_width_chars(GTK_ENTRY(entry), 40);
+    gtk_entry_set_activates_default(GTK_ENTRY(entry), true);
+    gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
+    if (op == Op::Rename)
+      gtk_entry_set_text(GTK_ENTRY(entry), e.name.c_str());
+    gtk_container_set_border_width(GTK_CONTAINER(dlg), 12);
+    pack(gtk_dialog_get_content_area(GTK_DIALOG(dlg)), entry);
+    gtk_widget_show_all(dlg);
+    accept = gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_ACCEPT;
+    name = text(entry);
+    gtk_widget_destroy(dlg);
+  }
+  if (accept && gen == generation)
+    perform(loc, op, e, name);
+}
+void activate() {
+  if (busy)
+    return;
+  auto loc = contents.location;
+  auto entry = selected();
+  if (entry.name.empty())
+    return;
+  if (entry.directory) {
+    loc.path = join(loc, entry.name);
+    perform(loc);
+  } else
+    perform(loc, Op::Preview, entry);
+}
+} // namespace
+void resetFiles() {
+  ++generation;
+  if (!panel || !gtk_widget_get_visible(panel))
+    return;
+  gtk_list_store_clear(model);
+  contents = {};
+  auto loc = start();
+  showLocation(loc);
+  perform(loc);
+}
+void filePanel(GtkWidget *deck, GtkWidget *viewport, GtkWidget *footer) {
+  split = gtk_paned_new(GTK_ORIENTATION_VERTICAL);
+  gtk_paned_set_wide_handle(GTK_PANED(split), true);
+  pack(deck, split, true);
+  gtk_paned_pack1(GTK_PANED(split), viewport, true, false);
+  panel = box(true, 4);
+  gtk_container_set_border_width(GTK_CONTAINER(panel), 5);
+  gtk_paned_pack2(GTK_PANED(split), panel, false, false);
+  tools = box(false, 4);
+  pack(panel, tools);
+  up = button(tools, "Up", [] {
+    auto loc = contents.location;
+    loc.path = parent(loc);
+    perform(loc);
+  });
+  button(tools, "Current", resetFiles);
+  button(tools, "Refresh", [] {
+    if (contents.location.path.empty())
+      resetFiles();
+    else
+      perform(contents.location);
+  });
+  location = label("");
+  gtk_label_set_ellipsize(GTK_LABEL(location), PANGO_ELLIPSIZE_MIDDLE);
+  pack(tools, location, true);
+  newFile = button(tools, "+ File", [] { change(Op::File); });
+  newDir = button(tools, "+ Folder", [] { change(Op::Folder); });
+  renameItem = button(tools, "Rename", [] { change(Op::Rename); });
+  copyButton = button(tools, "Copy path", [] {
+    auto e = selected();
+    auto loc = contents.location;
+    copyText(e.name.empty() ? loc.path : join(loc, e.name));
+    status("Path copied");
+  });
+  removeItem = button(tools, "Delete", [] { change(Op::Delete); });
+  auto body = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+  pack(panel, body, true);
+  model = gtk_list_store_new(3, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_UINT);
+  tree = gtk_tree_view_new_with_model(GTK_TREE_MODEL(model));
+  g_object_unref(model);
+  gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(tree), false);
+  gtk_tree_view_insert_column_with_attributes(GTK_TREE_VIEW(tree), -1, "Type",
+                                              gtk_cell_renderer_pixbuf_new(),
+                                              "icon-name", 0, nullptr);
+  gtk_tree_view_insert_column_with_attributes(GTK_TREE_VIEW(tree), -1, "Name",
+                                              gtk_cell_renderer_text_new(),
+                                              "text", 1, nullptr);
+  gtk_tree_view_set_search_column(GTK_TREE_VIEW(tree), 1);
+  gtk_paned_pack1(GTK_PANED(body), scroll(tree), false, true);
+  gtk_paned_set_position(GTK_PANED(body), 300);
+  preview = gtk_text_view_new();
+  gtk_text_view_set_editable(GTK_TEXT_VIEW(preview), false);
+  gtk_text_view_set_monospace(GTK_TEXT_VIEW(preview), true);
+  gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(preview), GTK_WRAP_WORD_CHAR);
+  gtk_text_view_set_left_margin(GTK_TEXT_VIEW(preview), 10);
+  gtk_text_view_set_top_margin(GTK_TEXT_VIEW(preview), 6);
+  gtk_paned_pack2(GTK_PANED(body), scroll(preview), true, true);
+  css(tree, "file-list");
+  css(preview, "file-preview");
+  action(tree, "cursor-changed", describe);
+  g_signal_connect(
+      tree, "row-activated",
+      G_CALLBACK(+[](GtkTreeView *, GtkTreePath *, GtkTreeViewColumn *,
+                     gpointer) { activate(); }),
+      nullptr);
+  g_signal_connect(
+      tree, "key-press-event",
+      G_CALLBACK(+[](GtkWidget *, GdkEventKey *e, gpointer) -> gboolean {
+        if (e->keyval != GDK_KEY_Delete)
+          return FALSE;
+        change(Op::Delete);
+        return TRUE;
+      }),
+      nullptr);
+  gtk_widget_show_all(panel);
+  gtk_widget_hide(panel);
+  gtk_widget_set_no_show_all(panel, true);
+  toggle = button(footer, "Files ▴", [] {
+    if (gtk_widget_get_visible(panel)) {
+      height = gtk_widget_get_allocated_height(split) -
+               gtk_paned_get_position(GTK_PANED(split));
+      gtk_widget_hide(panel);
+      gtk_button_set_label(GTK_BUTTON(toggle), "Files ▴");
+      if (termWidget)
+        gtk_widget_grab_focus(termWidget);
+    } else {
+      auto h = gtk_widget_get_allocated_height(split);
+      gtk_widget_show(panel);
+      gtk_paned_set_position(GTK_PANED(split), max(h / 3, h - height));
+      gtk_button_set_label(GTK_BUTTON(toggle), "Files ▾");
+    }
+    resetFiles();
+  });
+  css(toggle, "files-tab");
+}

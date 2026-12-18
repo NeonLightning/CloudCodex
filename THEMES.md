@@ -117,6 +117,12 @@ Press **F4** in NeuralDeck to switch themes. Open **Settings** to change the fon
       <a href="themes/Terminal%2080.png"><img src="themes/Terminal%2080.png" width="675" alt="Terminal 80 theme preview"></a>
     </td>
   </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <strong>Hacker Rat</strong><br>
+      <a href="themes/Hacker%20Rat.png"><img src="themes/Hacker%20Rat.png" width="675" alt="Hacker Rat with a neon cyan and magenta terminal"></a>
+    </td>
+  </tr>
 </table>
 
 [Back to NeuralDeck](README.md)
@@ -130,6 +136,7 @@ Each theme uses matching filenames in `themes/`. Restart NeuralDeck after editin
 | [Acid Burn.json](themes/Acid%20Burn.json) | Terminal colors, palette, cursor, and fonts on Linux and Windows |
 | [Acid Burn.css](themes/Acid%20Burn.css) | GTK styles on Linux, including buttons, session rows, and spacing |
 | `Acid Burn.screen.png` | Terminal background |
+| `Hacker Rat.screen.jpg` | JPEG background with `"screen_layout": "right-fade"` in the theme JSON to preserve proportions and fade the left edge |
 | `Acid Burn.png` | Static preview in the theme chooser and this gallery |
 
 Keep the same base name when copying a theme. Older JSON files with an embedded `css` field still work. That field takes priority over a separate stylesheet. Windows uses native controls. Some effects, including Acid Burn’s serrated frame, are drawn in code.

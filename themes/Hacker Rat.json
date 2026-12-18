@@ -1,0 +1,32 @@
+{
+  "background": "#09091b",
+  "foreground": "#e4f5ff",
+  "panel": "#14112b",
+  "accent": "#48f6fc",
+  "secondary": "#ff42b7",
+  "muted": "#afa7d9",
+  "rule": "#533674",
+  "font": "Kode Mono 12",
+  "ui_font": "Oxanium",
+  "ui_size": 15,
+  "cursor": "BLOCK",
+  "screen_layout": "right-fade",
+  "palette": [
+    "09091b",
+    "ff638f",
+    "52efbe",
+    "ffcc71",
+    "8caaff",
+    "ff55c9",
+    "48f6fc",
+    "dce9ff",
+    "988ebf",
+    "ff94ad",
+    "8dffce",
+    "ffdf95",
+    "accaff",
+    "ff91ef",
+    "91fcff",
+    "ffffff"
+  ]
+}

@@ -1,0 +1,167 @@
+window, dialog, notebook, notebook header, notebook stack, menu,
+menuitem, list, list row, viewport {
+  background: #09091b;
+  color: #e4f5ff;
+  font-family: "Oxanium", sans-serif;
+}
+
+label {
+  color: inherit;
+}
+
+#bar {
+  background: linear-gradient(105deg, #3c103a, #160d29 32%, #081b2e 85%, #093344);
+  border-bottom: 1px solid #3fd9e9;
+  padding: 6px 10px;
+}
+
+#bar .app-title {
+  color: #fff0ff;
+  font-size: 18px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  text-shadow: 0 0 6px #ff219f;
+}
+
+button, entry, combobox button {
+  background: #101329;
+  color: #c4faff;
+  border: 1px solid #295067;
+  border-radius: 7px 2px;
+  box-shadow: none;
+  text-shadow: none;
+  padding: 5px 9px;
+}
+
+#bar button.window-control {
+  color: #48f6fc;
+  border-radius: 50%;
+  background: #081424;
+}
+
+#bar button.close-window, #bar #shortcut-help {
+  color: #ff7bd2;
+  border-color: #b73489;
+}
+
+entry {
+  color: #e4f5ff;
+  caret-color: #ff55c9;
+  background: #0b091b;
+  border-color: #65365e;
+}
+
+entry image, entry placeholder, .dim-label {
+  color: #b4aed6;
+  opacity: 1;
+}
+
+button:focus, entry:focus {
+  border-color: #ff55c9;
+}
+
+button:hover, menuitem:hover, #bar button:hover {
+  background: #38204b;
+  color: #fff;
+  border-color: #ff55c9;
+}
+
+#bar #new {
+  background: #48f6fc;
+  color: #070b21;
+  font-weight: bold;
+  border-color: #91fcff;
+  box-shadow: 0 0 6px rgba(0, 240, 255, .42);
+}
+
+#sidebar {
+  background: linear-gradient(155deg, #28102f, #110d25 54%, #0c2032);
+  color: #ff9dde;
+}
+
+#sidebar list, #sidebar viewport, #sessions-scroll, #sidebar row {
+  background: transparent;
+}
+
+#sidebar row {
+  color: #e5eeff;
+  border-left: 3px solid #58305d;
+  border-bottom: 1px solid #372248;
+  margin: 2px 4px;
+}
+
+#sidebar row .dim-label {
+  color: #92c9df;
+}
+
+#sidebar row:hover, list row:hover {
+  background: #291d47;
+  border-left-color: #48f6fc;
+}
+
+#sidebar row:selected, list row:selected {
+  color: white;
+  background: linear-gradient(100deg, #69164f, #301737 68%, #211836);
+  border-left: 3px solid #ff46b5;
+}
+
+#sidebar row:selected .dim-label {
+  color: #ffbce7;
+}
+
+paned separator {
+  min-width: 2px;
+  background: linear-gradient(#ff46b5, #653b86, #31bdd9);
+}
+
+#terminal-frame {
+  padding: 6px 0 4px 9px;
+  background: #09091b;
+}
+
+#status {
+  background: linear-gradient(100deg, #1e102d, #081a2e);
+  border-top: 1px solid #672458;
+  color: #99f7ff;
+  padding: 5px 10px;
+}
+
+scrollbar slider {
+  background: #ff55c9;
+}
+#sessions-scroll,
+#sessions-scroll undershoot,
+#sessions-scroll overshoot,
+#sessions-scroll junction,
+#sessions-scroll scrollbar,
+#sessions-scroll scrollbar * {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  transition: none;
+  padding: 0;
+  margin: 0;
+}
+
+#sessions-scroll scrollbar {
+  min-width: 10px;
+  opacity: 0;
+}
+
+#sessions-scroll scrollbar:hover,
+#sessions-scroll scrollbar.moving,
+#sessions-scroll scrollbar:active {
+  opacity: 1;
+}
+
+#sessions-scroll scrollbar slider {
+  background: #bd459e;
+  min-width: 8px;
+  min-height: 32px;
+  border-radius: 0;
+}
+
+#sessions-scroll scrollbar slider:hover,
+#sessions-scroll scrollbar slider:active {
+  background: #48f6fc;
+}
