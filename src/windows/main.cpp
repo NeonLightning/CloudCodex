@@ -1,3 +1,4 @@
+#include "../window_size.hpp"
 #include "../contrast.hpp"
 #include "../logins.hpp"
 #include "../shortcuts.hpp"
@@ -416,8 +417,7 @@ bool replaceLocal(providers::Id target = providers::current) {
 }
 void openId(string id) {
   if (providers::local()) {
-    if (replaceLocal())
-      openLocal(id);
+    openLocal(id);
     return;
   }
   status("OPENING SESSION");
@@ -1156,7 +1156,7 @@ bool shortcut(MSG &m) {
       else if (authenticated || providers::local() || hermes::any())
         action(Cancel);
       else
-        DestroyWindow(mainWin);
+        PostMessageW(mainWin, WM_CLOSE, 0, 0);
       return true;
     }
     if (k == VK_RETURN && mode == Mode::SignIn) {
@@ -1372,6 +1372,19 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
       execute(*f);
       return 0;
     }
+    case WM_CLOSE: {
+      WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
+      if (GetWindowPlacement(w, &placement)) {
+        auto r = placement.rcNormalPosition;
+        if (!IsIconic(w) && !IsZoomed(w))
+          GetWindowRect(w, &r);
+        WindowSize size{int(r.right - r.left), int(r.bottom - r.top),
+                        IsZoomed(w) != 0 || (IsIconic(w) && (placement.flags & WPF_RESTORETOMAXIMIZED))};
+        size.store(config);
+        save();
+      }
+      break;
+    }
     case WM_DESTROY:
       PostQuitMessage(0);
       viewSession({});
@@ -1419,9 +1432,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     wc.lpfnWndProc = windowProc;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    WindowSize size{1160, 720};
+    size.restore(config, work.right - work.left, work.bottom - work.top);
     mainWin = CreateWindowW(wc.lpszClassName, L"NeuralDeck",
                             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-                            CW_USEDEFAULT, CW_USEDEFAULT, 1160, 720, nullptr,
+                            CW_USEDEFAULT, CW_USEDEFAULT, size.width, size.height, nullptr,
                             nullptr, instance, nullptr);
     check(mainWin, "Window creation failed");
     SetWindowPos(mainWin, nullptr, 0, 0, 0, 0,
@@ -1444,7 +1461,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
       login();
     else
       connected();
-    ShowWindow(mainWin, show);
+    ShowWindow(mainWin, size.maximized ? SW_SHOWMAXIMIZED : show);
     UpdateWindow(mainWin);
     if (mode == Mode::Shell)
       SetFocus(term);

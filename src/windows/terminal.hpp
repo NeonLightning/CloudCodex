@@ -1,11 +1,13 @@
 #pragma once
 #include "conpty.hpp"
 #include <vterm.h>
+#include "../transcript_scroll.hpp"
+bool sampleDirty = false;
 using Cell = VTermScreenCell;
 VTerm *vt = nullptr;
 VTermScreen *screen = nullptr;
 int rows = 25, cols = 80, cw = 9, ch = 18, offset = 0;
-bool cursor = true;
+bool cursor = true, paged = false, alternate = false;
 deque<vector<Cell>> history;
 int anchor = -1, endSel = -1;
 HWND term;
@@ -34,9 +36,10 @@ struct Parked {
   VTermScreen *screen = nullptr;
   deque<vector<Cell>> history;
   int anchor = -1, endSel = -1, offset = 0;
-  bool cursor = true;
+  bool cursor = true, paged = false, alternate = false;
 } screens[providers::Count];
 void exchangeScreens(providers::Id provider) {
+  sampleDirty = true;
   auto &parked = screens[provider];
   swap(vt, parked.vt);
   swap(screen, parked.screen);
@@ -45,6 +48,8 @@ void exchangeScreens(providers::Id provider) {
   swap(endSel, parked.endSel);
   swap(offset, parked.offset);
   swap(cursor, parked.cursor);
+  swap(paged, parked.paged);
+  swap(alternate, parked.alternate);
 }
 providers::Id background = providers::Count;
 string cloudLabel, cloudId;
@@ -112,18 +117,58 @@ void applyPalette() {
       vterm_state_set_palette_color(vterm_obtain_state(vt), i, &c);
     }
 }
+constexpr int scrollWidth = 20;
+int pageDrag = -1;
+transcript::Position positions[providers::Count];
+auto &pagePosition() { return positions[providers::current]; }
+void pageBy(int delta) {
+  delta = clamp(delta, -16, 16);
+  pagePosition().request(delta);
+  input(providers::pageKeys(delta));
+  InvalidateRect(term, nullptr, FALSE);
+}
+bool paging() { return paged && (alternate || history.empty()); }
+void scrollStep(int lines) {
+  if (paging())
+    pageBy(lines < 0 ? -1 : 1);
+  else {
+    offset = clamp(offset - lines, 0, int(history.size()));
+    anchor = -1;
+    InvalidateRect(term, nullptr, FALSE);
+  }
+}
+struct ScrollTrack {
+  int left, top, height, travel;
+};
+ScrollTrack scrollTrack(const RECT &r) {
+  int lines = int(history.size());
+  int length = max(0, int(r.bottom) - 2 * scrollWidth);
+  int height = clamp(MulDiv(length, rows, rows + lines), min(28, length), length);
+  if (paging())
+    height = min(length, max(36, int(round(length / (pagePosition().span + 1)))));
+  int travel = length - height;
+  int top = lines ? MulDiv(lines - offset, travel, lines) : 0;
+  if (paging())
+    top = pageDrag >= 0 ? min(pageDrag, travel)
+                        : int(round(travel * pagePosition().value() / pagePosition().span));
+  return {int(r.right) - scrollWidth, top + scrollWidth, height, travel};
+}
+void scrollTo(int distanceFromBottom) {
+  offset = clamp(distanceFromBottom, 0, int(history.size()));
+  anchor = -1;
+  InvalidateRect(term, nullptr, FALSE);
+}
 void resizeTerm() {
   if (!term)
     return;
   RECT r;
   GetClientRect(term, &r);
-  int w = max(4, int(r.right - 18) / cw), h = max(2, int(r.bottom - 14) / ch);
+  int w = max(4, int(r.right - 18 - scrollWidth) / cw), h = max(2, int(r.bottom - 14) / ch);
   if (w == cols && h == rows)
     return;
   cols = w;
   rows = h;
   anchor = -1;
-  offset = 0;
   if (vt)
     vterm_set_size(vt, rows, cols);
   for (auto p : {providers::Cloud, providers::Hermes, providers::Copilot}) {
@@ -141,7 +186,11 @@ void resizeTerm() {
     active->send({{"type", "resize"}, {"cols", cols}, {"rows", rows}});
   InvalidateRect(term, nullptr, FALSE);
 }
-void resetScreen() {
+void resetScreen(bool supportsPaging) {
+  paged = supportsPaging;
+  alternate = false;
+  pageDrag = -1;
+  pagePosition() = {};
   if (vt)
     vterm_free(vt);
   history.clear();
@@ -155,6 +204,13 @@ void resetScreen() {
       nullptr);
   screen = vterm_obtain_screen(vt);
   static VTermScreenCallbacks cb{};
+  cb.settermprop = [](VTermProp prop, VTermValue *value, void *) {
+    if (prop == VTERM_PROP_ALTSCREEN) {
+      alternate = value->boolean;
+      offset = 0;
+    }
+    return 1;
+  };
   cb.movecursor = [](VTermPos, VTermPos, int visible, void *) {
     cursor = visible;
     return 1;
@@ -163,6 +219,8 @@ void resetScreen() {
     history.emplace_back(c, c + n);
     if (history.size() > 10000)
       history.pop_front();
+    if (offset)
+      offset = min(offset + 1, int(history.size()));
     return 1;
   };
   cb.sb_popline = [](int n, Cell *c, void *) {
@@ -171,6 +229,7 @@ void resetScreen() {
     auto &v = history.back();
     copy_n(v.data(), min(n, (int)v.size()), c);
     history.pop_back();
+    offset = max(0, offset - 1);
     return 1;
   };
   cb.sb_clear = [](void *) {
@@ -189,7 +248,7 @@ void openLocal(string id = "", bool setup = false) {
     hermes::running()->stop();
     hermes::running().reset();
   }
-  resetScreen();
+  resetScreen(providers::copilot() && !setup);
   status(providers::copilot() ? "LOCAL COPILOT"
                               : "LOCAL HERMES · " + hermes::profile);
   hermes::start(cols, rows, id, setup);
@@ -202,7 +261,7 @@ void openShell(bool bash = false, string sid = "", string path = "") {
     active.reset();
   }
   cloudId.clear();
-  resetScreen();
+  resetScreen(!bash);
   cloudStatus("CONNECTING");
   SetFocus(term);
   InvalidateRect(term, nullptr, FALSE);
@@ -234,6 +293,7 @@ void feedProvider(providers::Id provider, string data) {
     background = provider;
   }
   try {
+    sampleDirty = true;
     output(move(data));
   } catch (...) {
     if (hidden) {
@@ -302,7 +362,32 @@ void fill(HDC dc, RECT r, COLORREF c) {
   SetDCBrushColor(dc, c);
   FillRect(dc, &r, (HBRUSH)GetStockObject(DC_BRUSH));
 }
+void sampleTranscript() {
+  if (!screen || !paging() || rows <= 0 || cols <= 0)
+    return;
+  auto &pos = pagePosition();
+  if (providers::copilot()) {
+    vector<int> colors;
+    for (int y = 0; y < rows; ++y) {
+      auto c = cellAt(y, cols - 1);
+      if (c.chars[0] != 0x2503 && c.chars[0] != 0x2502) {
+        colors.push_back(-1);
+        continue;
+      }
+      auto f = VTERM_COLOR_IS_DEFAULT_FG(&c.fg) ? fg : paintColor(c.fg);
+      auto b = VTERM_COLOR_IS_DEFAULT_BG(&c.bg) ? bg : paintColor(c.bg);
+      colors.push_back(transcript::contrast(f, b));
+    }
+    pos.rail(colors);
+  } else {
+    pos.observe(utf(rangeText(0, rows * cols - 1)), rows);
+  }
+}
 void paintTerminal() {
+  if (sampleDirty) {
+    sampleDirty = false;
+    sampleTranscript();
+  }
   PAINTSTRUCT ps;
   HDC target = BeginPaint(term, &ps);
   RECT r;
@@ -368,6 +453,31 @@ void paintTerminal() {
       caret.top = y + ch - 2;
     InvertRect(dc, &caret);
   }
+  auto bar = scrollTrack(r);
+  fill(dc, {bar.left, 0, r.right, r.bottom}, bg);
+  fill(dc, {bar.left, 0, bar.left + 1, r.bottom}, accent);
+  int center = bar.left + scrollWidth / 2;
+  for (int dir : {-1, 1}) {
+    int top = dir < 0 ? 0 : int(r.bottom) - scrollWidth;
+    fill(dc, {bar.left, top, r.right, top + scrollWidth}, accent);
+    for (int i = 0; i < 6; ++i) {
+      int y = top + scrollWidth / 2 + dir * (3 - i);
+      fill(dc, {center - i, y, center + i + 1, y + 1}, bg);
+    }
+  }
+  if (bar.height >= 20) {
+    RECT thumb{bar.left + 3, bar.top + 3, r.right - 3, bar.top + bar.height - 3};
+    fill(dc, thumb, accent);
+    if (themeName == L"Cereal Killer") {
+      auto stripe = color(field(theme, "secondary", "#ea5839"));
+      fill(dc, {thumb.left, thumb.top, thumb.left + 2, thumb.bottom}, stripe);
+      fill(dc, {thumb.right - 2, thumb.top, thumb.right, thumb.bottom}, stripe);
+    }
+    for (int dy : {-4, 0, 4}) {
+      int y = bar.top + bar.height / 2 + dy;
+      fill(dc, {center - 4, y, center + 4, y + 2}, bg);
+    }
+  }
   BitBlt(target, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
   SelectObject(dc, old);
   DeleteObject(bitmap);
@@ -388,6 +498,7 @@ void openLink(int i) {
                   SW_SHOWNORMAL);
 }
 LRESULT CALLBACK terminalProc(HWND w, UINT m, WPARAM k, LPARAM l) {
+  static int dragY = -1;
   auto index = [=] {
     return clamp((int(short(HIWORD(l))) - 7) / ch, 0, rows - 1) * cols +
            clamp((int(short(LOWORD(l))) - 9) / cw, 0, cols - 1);
@@ -407,23 +518,67 @@ LRESULT CALLBACK terminalProc(HWND w, UINT m, WPARAM k, LPARAM l) {
     InvalidateRect(w, nullptr, FALSE);
     return 0;
   case WM_MOUSEWHEEL:
-    offset = clamp(offset - GET_WHEEL_DELTA_WPARAM(k) / 120 * 3, 0,
-                   (int)history.size());
-    anchor = -1;
-    InvalidateRect(w, nullptr, FALSE);
+    if (GET_WHEEL_DELTA_WPARAM(k))
+      scrollStep(GET_WHEEL_DELTA_WPARAM(k) > 0 ? -3 : 3);
     return 0;
-  case WM_LBUTTONDOWN:
+  case WM_LBUTTONDOWN: {
     SetFocus(w);
+    RECT r;
+    GetClientRect(w, &r);
+    auto bar = scrollTrack(r);
+    if (int(short(LOWORD(l))) >= bar.left) {
+      int y = short(HIWORD(l));
+      if (y < scrollWidth)
+        scrollStep(-1);
+      else if (y >= r.bottom - scrollWidth)
+        scrollStep(1);
+      else if (y < bar.top)
+        scrollStep(-rows);
+      else if (y >= bar.top + bar.height)
+        scrollStep(rows);
+      else if (bar.travel > 0) {
+        dragY = y - bar.top;
+        SetCapture(w);
+      }
+      return 0;
+    }
     SetCapture(w);
     anchor = endSel = index();
     return 0;
+  }
   case WM_MOUSEMOVE:
-    if (GetCapture() == w) {
+    if (GetCapture() == w && dragY >= 0) {
+      RECT r;
+      GetClientRect(w, &r);
+      auto bar = scrollTrack(r);
+      int top = clamp(int(short(HIWORD(l))) - dragY - scrollWidth, 0, bar.travel);
+      if (bar.travel && paging()) {
+        int delta = int(round((top + scrollWidth - bar.top) * pagePosition().span / bar.travel));
+        if (delta) {
+          pageBy(delta);
+          pageDrag = top;
+        }
+      } else if (bar.travel)
+        scrollTo(MulDiv(bar.travel - top, int(history.size()), bar.travel));
+    } else if (GetCapture() == w) {
       endSel = index();
       InvalidateRect(w, nullptr, FALSE);
     }
     return 0;
+  case WM_CAPTURECHANGED:
+    if (pageDrag >= 0) {
+      pageDrag = -1;
+      InvalidateRect(w, nullptr, FALSE);
+    }
+    dragY = -1;
+    return 0;
   case WM_LBUTTONUP:
+    if (GetCapture() != w)
+      return 0;
+    if (dragY >= 0) {
+      ReleaseCapture();
+      return 0;
+    }
     ReleaseCapture();
     if (anchor == index()) {
       openLink(index());
@@ -455,6 +610,10 @@ LRESULT CALLBACK terminalProc(HWND w, UINT m, WPARAM k, LPARAM l) {
     }
     if ((ctrl && k == 'V') || (shift && k == VK_INSERT)) {
       paste(utf(clipboard()));
+      return 0;
+    }
+    if (paging() && !ctrl && !shift && (k == VK_PRIOR || k == VK_NEXT)) {
+      pageBy(k == VK_PRIOR ? -1 : 1);
       return 0;
     }
     static const map<int, VTermKey> keys = {

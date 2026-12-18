@@ -1,3 +1,4 @@
+#include "transcript_scroll.hpp"
 #include "ui.hpp"
 namespace {
 string urlAt(GdkEventButton *ev) {
@@ -133,6 +134,144 @@ void resetActivity() {
 }
 } // namespace
 
+namespace {
+GtkAdjustment *pages;
+transcript::Position positions[providers::Count];
+auto &position() { return positions[providers::current]; }
+bool dragging = false;
+guint sampleTimer = 0;
+
+void syncPosition() {
+  if (!paging() || dragging)
+    return;
+  auto &pos = position();
+  gtk_adjustment_configure(pages, pos.value(), 0, pos.span + 1, 1, 1, 1);
+}
+
+// VTE's formatted range API exposes color without reading the clipboard.
+// Only sample the rightmost column of the active Copilot viewport.
+int railColor(const char *html) {
+  string_view cell(html ? html : "");
+  if (cell.find("┃") == cell.npos && cell.find("│") == cell.npos)
+    return -1;
+  auto readColor = [&](string_view prefix, unsigned fallback) {
+    auto start = cell.find(prefix);
+    return start == cell.npos ? fallback :
+        unsigned(strtoul(html + start + prefix.size(), nullptr, 16));
+  };
+  return transcript::contrast(readColor("color=\"#", 0xffffff),
+                              readColor("background-color:#", 0));
+}
+
+void scheduleSample() {
+  if (sampleTimer || !paging())
+    return;
+  sampleTimer = g_timeout_add(65, [](gpointer) -> gboolean {
+    sampleTimer = 0;
+    if (!terminal || !paging())
+      return G_SOURCE_REMOVE;
+    int rows = vte_terminal_get_row_count(terminal);
+    auto &pos = position();
+    if (providers::copilot()) {
+      int cols = vte_terminal_get_column_count(terminal);
+      vector<int> colors;
+      // VTE uses absolute buffer rows even on the alternate screen.
+      // The cursor may be anywhere in the viewport after a repaint.
+      glong cursorRow = 0;
+      vte_terminal_get_cursor_position(terminal, nullptr, &cursorRow);
+      for (glong y = max(0L, cursorRow - rows + 1); y < cursorRow + rows && cols > 0; ++y) {
+        g_autofree auto html = vte_terminal_get_text_range_format(
+            terminal, VTE_FORMAT_HTML, y, cols - 1, y, cols, nullptr);
+        colors.push_back(railColor(html));
+      }
+      pos.rail(colors);
+    } else {
+      g_autofree auto text = vte_terminal_get_text_format(terminal, VTE_FORMAT_TEXT);
+      if (text)
+        pos.observe(text, rows);
+    }
+    syncPosition();
+    return G_SOURCE_REMOVE;
+  }, nullptr);
+}
+void bindScroll() {
+  auto native = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(terminal));
+  bool relative = g_object_get_data(G_OBJECT(termWidget), "page-keys") &&
+      gtk_adjustment_get_upper(native) - gtk_adjustment_get_lower(native)
+          <= gtk_adjustment_get_page_size(native);
+  auto target = relative ? pages : native;
+  if (gtk_range_get_adjustment(GTK_RANGE(termScroll)) != target) {
+    dragging = false;
+    gtk_range_set_adjustment(GTK_RANGE(termScroll), target);
+  }
+  syncPosition();
+  scheduleSample();
+}
+void pageBy(int delta) {
+  if (!delta || !terminal || exited(termWidget))
+    return;
+  delta = clamp(delta, -16, 16);
+  position().request(delta);
+  syncPosition();
+  auto keys = providers::pageKeys(delta);
+  vte_terminal_feed_child(terminal, keys.data(), keys.size());
+}
+} // namespace
+
+bool paging() {
+  return gtk_range_get_adjustment(GTK_RANGE(termScroll)) == pages;
+}
+void scrollStep(int step) {
+  if (paging())
+    return pageBy(step);
+  auto adj = gtk_range_get_adjustment(GTK_RANGE(termScroll));
+  gtk_adjustment_set_value(adj, gtk_adjustment_get_value(adj) + step);
+}
+void initPaging() {
+  pages = gtk_adjustment_new(8, 0, 9, 1, 1, 1);
+  g_object_set_data_full(G_OBJECT(termScroll), "pages",
+                         g_object_ref_sink(pages), g_object_unref);
+  g_signal_connect(termScroll, "change-value",
+      G_CALLBACK(+[](GtkRange *, GtkScrollType, double value, gpointer) -> gboolean {
+        if (!paging())
+          return FALSE;
+        double old = gtk_adjustment_get_value(pages);
+        double target = clamp(value, 0., gtk_adjustment_get_upper(pages) - 1.);
+        int steps = int(round(target - old));
+        if (!steps && target != old &&
+            (target == 0 || target == gtk_adjustment_get_upper(pages) - 1))
+          steps = target < old ? -1 : 1;
+        if (steps) {
+          dragging = true;
+          pageBy(steps);
+          gtk_adjustment_set_value(pages, old + steps);
+        }
+        return TRUE;
+      }), nullptr);
+  g_signal_connect(termScroll, "event-after",
+      G_CALLBACK(+[](GtkWidget *, GdkEvent *event, gpointer) {
+        if (event->type == GDK_BUTTON_RELEASE) {
+          dragging = false;
+          scheduleSample();
+        }
+      }), nullptr);
+  g_signal_connect(termScroll, "scroll-event",
+      G_CALLBACK(+[](GtkWidget *, GdkEventScroll *e, gpointer) -> gboolean {
+        if (!paging())
+          return FALSE;
+        if (e->direction == GDK_SCROLL_SMOOTH) {
+          static double distance = 0;
+          distance += e->delta_y;
+          if (abs(distance) < 1)
+            return TRUE;
+          pageBy(distance < 0 ? -1 : 1);
+          distance = 0;
+        } else if (e->direction == GDK_SCROLL_UP || e->direction == GDK_SCROLL_DOWN)
+          pageBy(e->direction == GDK_SCROLL_UP ? -1 : 1);
+        return TRUE;
+      }), nullptr);
+}
+
 void toggleTerminal(providers::Id target) {
   if (!providers::local()) {
     cloudConnected = connected;
@@ -141,6 +280,7 @@ void toggleTerminal(providers::Id target) {
   resetActivity();
   if (termWidget)
     gtk_widget_hide(termWidget);
+  dragging = false;
   parked[providers::current]=termWidget;
   termWidget=exchange(parked[target],nullptr);
   terminal = termWidget ? VTE_TERMINAL(termWidget) : nullptr;
@@ -152,6 +292,7 @@ void toggleTerminal(providers::Id target) {
       openTerminal(project(), "", "bash");
     return;
   }
+  bindScroll();
   applyTheme();
   gtk_widget_show(termWidget);
   gtk_widget_grab_focus(termWidget);
@@ -179,7 +320,7 @@ void dropCloudTerminal() {
 }
 
 void openLocal(string sid, string profile, bool setup) {
-  if (termWidget && !exited(termWidget)) {
+  if (sid.empty() && termWidget && !exited(termWidget)) {
     auto dialog = gtk_message_dialog_new(GTK_WINDOW(win), GTK_DIALOG_MODAL,
         GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "Replace the running %s terminal?",providers::name());
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog),
@@ -212,6 +353,33 @@ void openTerminal(string path, string sid, string mode) {
   terminal = VTE_TERMINAL(termWidget);
   pack(frameBox, termWidget, true);
   vte_terminal_set_scrollback_lines(terminal, 10000);
+  vte_terminal_set_scroll_on_output(terminal, FALSE);
+  vte_terminal_set_scroll_on_keystroke(terminal, TRUE);
+  bool paged = mode == "codex" || mode == "reattach" ||
+               (mode == "local" && providers::copilot() && !hermes::setup);
+  if (paged) {
+    position() = {};
+    dragging = false;
+    action(termWidget, "contents-changed", [owner = termWidget] {
+      if (owner == termWidget)
+        scheduleSample();
+    });
+    g_signal_connect(termWidget, "key-press-event",
+        G_CALLBACK(+[](GtkWidget *w, GdkEventKey *key, gpointer) -> gboolean {
+          if (w == termWidget && paging() && !(key->state & gtk_accelerator_get_default_mod_mask()) &&
+              (key->keyval == GDK_KEY_Page_Up || key->keyval == GDK_KEY_Page_Down))
+            position().request(key->keyval == GDK_KEY_Page_Up ? -1 : 1);
+          return FALSE;
+        }), nullptr);
+    g_object_set_data(G_OBJECT(termWidget), "page-keys", GINT_TO_POINTER(1));
+    auto adj = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(terminal));
+    g_signal_connect_object(adj, "changed",
+        G_CALLBACK(+[](GtkAdjustment *, GtkWidget *owner) {
+          if (owner == termWidget)
+            bindScroll();
+        }), termWidget, G_CONNECT_DEFAULT);
+  }
+  bindScroll();
   vte_terminal_set_allow_hyperlink(terminal, true);
   auto re = vte_regex_new_for_match(R"link((?i)https?://[^\s<>"'`]+)link", -1,
                                     VTE_REGEX_FLAGS_DEFAULT | 0x400, nullptr);

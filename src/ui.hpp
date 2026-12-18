@@ -2,7 +2,7 @@
 #include "hermes.hpp"
 #include "client.hpp"
 inline GtkWidget *listing, *searchBox, *toolbar, *combo, *sidebar, *motif,
-    *frameBox, *termWidget, *brand;
+    *frameBox, *termScroll, *termWidget, *brand;
 inline VteTerminal *terminal;
 inline string themeName;
 inline J theme;
@@ -72,6 +72,9 @@ void switchProvider(providers::Id target);
 void openLocal(string sid = "", string profile = "", bool setup = false);
 bool hasParkedTerminal();
 void dropCloudTerminal();
+void initPaging();
+bool paging();
+void scrollStep(int step);
 void openTerminal(string path, string sid = "", string mode = "codex");
 void applyTheme();
 void bindTerminal();

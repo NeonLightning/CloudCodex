@@ -1,3 +1,4 @@
+#include "window_size.hpp"
 #include "updates.hpp"
 #include "protocol.hpp"
 #include "logins.hpp"
@@ -571,7 +572,30 @@ void switchProvider(providers::Id target){
 int desktop() {
   win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
   gtk_window_set_title(GTK_WINDOW(win), "NeuralDeck");
-  gtk_window_set_default_size(GTK_WINDOW(win), 1350, 820);
+  WindowSize size{1350, 820};
+  auto display = gtk_widget_get_display(win);
+  auto monitor = gdk_display_get_primary_monitor(display);
+  if (!monitor)
+    monitor = gdk_display_get_monitor(display, 0);
+  GdkRectangle work{};
+  if (monitor)
+    gdk_monitor_get_workarea(monitor, &work);
+  size.restore(config, work.width, work.height);
+  gtk_window_set_default_size(GTK_WINDOW(win), size.width, size.height);
+  if (size.maximized)
+    gtk_window_maximize(GTK_WINDOW(win));
+  g_signal_connect(win, "size-allocate",
+      G_CALLBACK(+[](GtkWidget *w, GtkAllocation *, gpointer data) {
+        if (!gtk_widget_get_mapped(w))
+          return;
+        auto &size = *static_cast<WindowSize *>(data);
+        auto state = gdk_window_get_state(gtk_widget_get_window(w));
+        if (state & (GDK_WINDOW_STATE_ICONIFIED | GDK_WINDOW_STATE_FULLSCREEN))
+          return;
+        size.maximized = state & GDK_WINDOW_STATE_MAXIMIZED;
+        if (!size.maximized && !(state & GDK_WINDOW_STATE_TILED))
+          gtk_window_get_size(GTK_WINDOW(w), &size.width, &size.height);
+      }), &size);
   action(win, "destroy", [] { gtk_main_quit(); });
   g_signal_connect(win, "key-press-event", G_CALLBACK(shortcut), nullptr);
   auto root = box(true, 0);
@@ -645,7 +669,39 @@ int desktop() {
   gtk_paned_pack2(GTK_PANED(panes), deck, true, false);
   frameBox = box(true, 0);
   css(frameBox, "terminal-frame");
-  pack(deck, frameBox, true);
+  auto viewport = box(false, 0);
+  pack(deck, viewport, true);
+  pack(viewport, frameBox, true);
+  auto rail = box(true, 0);
+  css(rail, "terminal-rail");
+  pack(viewport, rail);
+  auto arrow = [rail](int step) {
+    auto w = button(rail, step < 0 ? "▲" : "▼", [step] {
+      scrollStep(step);
+    });
+    gtk_widget_set_focus_on_click(w, FALSE);
+    gtk_widget_set_can_focus(w, FALSE);
+    auto title = step < 0 ? "Scroll up" : "Scroll down";
+    atk_object_set_name(gtk_widget_get_accessible(w), title);
+    gtk_widget_set_tooltip_text(w, title);
+  };
+  arrow(-1);
+  termScroll = gtk_scrollbar_new(GTK_ORIENTATION_VERTICAL, nullptr);
+  css(termScroll, "terminal-scroll");
+  initPaging();
+  atk_object_set_name(gtk_widget_get_accessible(termScroll), "Terminal history");
+  gtk_widget_set_has_tooltip(termScroll, TRUE);
+  g_signal_connect(termScroll, "query-tooltip",
+      G_CALLBACK(+[](GtkWidget *w, gint, gint, gboolean, GtkTooltip *tip, gpointer) {
+        auto a = gtk_range_get_adjustment(GTK_RANGE(w));
+        bool empty = gtk_adjustment_get_upper(a) - gtk_adjustment_get_lower(a)
+                     <= gtk_adjustment_get_page_size(a);
+        gtk_tooltip_set_text(tip, paging() ? "Drag to page through the conversation" : empty ? "No terminal scrollback available"
+                                        : "Drag to scroll terminal history");
+        return TRUE;
+      }), nullptr);
+  pack(rail, termScroll, true);
+  arrow(1);
   statusLabel = label("");
   auto footer = box(false, 10);
   css(footer, "status");
@@ -679,6 +735,8 @@ int desktop() {
     checkUpdates();
   gtk_main();
   viewSession({});
+  size.store(config);
+  savePreferences();
   flushPreferences();
   return 0;
 }

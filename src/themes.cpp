@@ -197,7 +197,22 @@ static gboolean drawWatermark(GtkWidget *w, cairo_t *c, gpointer) {
   cairo_restore(c);
   return false;
 }
+static gboolean drawScrollGrip(GtkWidget *w, cairo_t *cr, gpointer) {
+  gint start, end;
+  gtk_range_get_slider_range(GTK_RANGE(w), &start, &end);
+  if (end - start < 20)
+    return FALSE;
+  auto ink = color(str(theme, "background", "#111111"));
+  gdk_cairo_set_source_rgba(cr, &ink);
+  int x = gtk_widget_get_allocated_width(w) / 2;
+  for (int dy : {-4, 0, 4})
+    cairo_rectangle(cr, x - 4, (start + end) / 2 + dy, 8, 2);
+  cairo_fill(cr);
+  return FALSE;
+}
+
 void loadThemes() {
+  g_signal_connect_after(termScroll, "draw", G_CALLBACK(drawScrollGrip), nullptr);
   provider = gtk_css_provider_new();
   gtk_style_context_add_provider_for_screen(
       gdk_screen_get_default(), GTK_STYLE_PROVIDER(provider),
@@ -293,6 +308,28 @@ void applyTheme() {
                "{min-width:22px;min-height:22px;padding:0;border-radius:12px;} "
                "button#shortcut-help label "
                "{font-family:Sans;font-weight:bold;font-size:14px;}";
+    // Keep the rail distinct from both the wallpaper and the desktop GTK theme.
+    const auto track = str(theme, "background", "#111111");
+    const auto thumb = str(theme, "accent", "#eeeeee");
+    const auto hover = str(theme, "foreground", "#ffffff");
+    cssData +=
+        "#terminal-rail {background:" + track + ";border-left:1px solid " + thumb + ";}"
+        "#terminal-rail button, #terminal-rail button label {"
+        "font: bold 12px Sans;min-width:20px;min-height:20px;padding:0;margin:0;"
+        "border:0;border-radius:0;box-shadow:none;text-shadow:none;"
+        "background:" + thumb + ";color:" + track + ";}"
+        "#terminal-rail button:hover label {background:" + hover + ";}"
+        "#terminal-scroll, #terminal-scroll contents, #terminal-scroll trough {"
+        "background:" + track + ";border:none;box-shadow:none;min-width:20px;"
+        "padding:0;margin:0;opacity:1;}"
+        "#terminal-scroll slider {min-width:14px;min-height:36px;"
+        "margin:3px;border:1px solid " + thumb + ";border-radius:4px;"
+        "box-shadow:none;opacity:1;background:" + thumb + ";}"
+        "#terminal-scroll slider:hover, #terminal-scroll slider:active "
+        "{background:" + hover + ";}";
+    if (themeName == "Cereal Killer")
+      cssData += "#terminal-scroll slider {background:linear-gradient(to right,"
+                 "#ea5839 0%,#ffbe0a 32%,#ffbe0a 68%,#ea5839 100%);}";
     cssData += windowStyle(themeName);
     gtk_css_provider_load_from_data(provider, cssData.c_str(), -1, nullptr);
     gtk_label_set_text(GTK_LABEL(brand),

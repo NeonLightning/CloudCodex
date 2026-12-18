@@ -3,6 +3,14 @@
 #include <string>
 namespace providers {
 enum Id { Cloud, Hermes, Copilot, Count };
+// Full-screen TUIs expose relative page navigation, not a document length.
+inline constexpr int pageRadius = 8;
+inline std::string pageKeys(int delta) {
+  std::string keys;
+  for (int i = 0; i < pageRadius * 2 && (i < delta || i < -delta); ++i)
+    keys += delta < 0 ? "\033[5~" : "\033[6~";
+  return keys;
+}
 inline bool deviceCode = false;
 inline Id current = Cloud;
 inline bool local() { return current != Cloud; }

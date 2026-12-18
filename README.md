@@ -93,7 +93,11 @@ Use **Forget saved login** (Windows **Forget**) for an inactive account. Use **S
 
 ## Everyday controls
 
-Drag an empty part of the toolbar to move the window. Double-click it to maximize or restore. The window controls match the active theme.
+Drag an empty part of the toolbar to move the window. Double-click it to maximize or restore. NeuralDeck remembers the window size and whether it was maximized when you closed it.
+
+Use the themed scrollbar on the right to review terminal history. When Codex or Copilot controls scrolling, the arrows and drag handle send Page Up and Page Down. NeuralDeck follows Copilot’s on-screen scrollbar when visible. For Codex, the handle estimates how far you are from the latest message.
+
+Selecting a saved Hermes or Copilot session immediately replaces the active terminal for that provider. Let running tasks finish before switching sessions. To switch providers and keep their terminals open, use **F8**.
 
 Refresh with **F5** to see new activity. An alternate icon, dot or Windows asterisk marks sessions with activity since you last opened them. NeuralDeck treats the first list as read and keeps encrypted read times on this device until sign-out. CloudCLI supplies activity timestamps, so changes other than messages can also trigger a marker.
 
