@@ -12,8 +12,14 @@ struct Owned {
   ~Owned() { reset(); }
 };
 struct Console;
-inline shared_ptr<Console> running;
-void receive(string);
+inline shared_ptr<Console> consoles[providers::Count];
+inline auto &running(providers::Id id = providers::current) {
+  return consoles[id];
+}
+inline bool any() {
+  return consoles[providers::Hermes] || consoles[providers::Copilot];
+}
+void receive(providers::Id, string);
 struct Console {
   Owned input, output, process;
   HANDLE pc = nullptr;
@@ -52,8 +58,9 @@ struct Console {
       close(pc);
   }
   void launch(COORD size, string id, bool setup) {
-    auto exe = executable();
-    check(!exe.empty(), "Install the Hermes CLI or set CLOUDCODEX_HERMES_EXE");
+    bool github = providers::copilot();
+    auto exe = github ? copilotExe() : executable();
+    check(!exe.empty(), "Local CLI executable not found");
     Owned in, out;
     check(CreatePipe(&in.h, &input.h, nullptr, 0) &&
               CreatePipe(&output.h, &out.h, nullptr, 0),
@@ -80,12 +87,13 @@ struct Console {
               ProcThreadAttributeValue(22, FALSE, TRUE, FALSE), pc, sizeof(pc),
               nullptr, nullptr),
           "Cannot attach ConPTY");
-    auto line = L"\"" + exe.wstring() + L"\" --profile " + wide(profile);
+    auto line = L"\"" + exe.wstring() + L"\"";
+    if (!github)
+      line += L" --profile " + wide(profile);
     if (setup)
-      line += L" model";
+      line += github ? (providers::deviceCode ? L" login --device-code" : L" login --web-flow") : L" model";
     else if (!id.empty()) {
-      check(id.find_first_of("\"\\\r\n") == string::npos,
-            "Invalid Hermes session ID");
+      check(id.find_first_of("\"\\\r\n") == string::npos, "Invalid session ID");
       line += L" --resume \"" + wide(id) + L"\"";
     }
     PROCESS_INFORMATION pi{};
@@ -93,7 +101,7 @@ struct Console {
     check(CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE,
                          EXTENDED_STARTUPINFO_PRESENT, nullptr, dir.c_str(),
                          &si.StartupInfo, &pi),
-          "Could not start Hermes CLI");
+          "Could not start local CLI");
     process.h = pi.hProcess;
     CloseHandle(pi.hThread);
   }
@@ -101,19 +109,20 @@ struct Console {
 inline void start(int cols, int rows, string id, bool setup) {
   auto c = make_shared<Console>();
   c->launch({SHORT(cols), SHORT(rows)}, id, setup);
-  running = c;
-  thread([c] {
+  auto provider = providers::current;
+  running() = c;
+  thread([c, provider] {
     char buf[16384];
     DWORD n;
     while (ReadFile(c->output.h, buf, sizeof(buf), &n, nullptr) && n) {
       if (!c->stopped)
-        post([c, s = string(buf, n)] {
-          if (running == c)
-            receive(s);
+        post([c, provider, s = string(buf, n)] {
+          if (running(provider) == c)
+            receive(provider, s);
         });
     }
   }).detach();
-  thread([c] {
+  thread([c, provider] {
     for (;;) {
       unique_lock guard(c->lock);
       c->ready.wait(guard, [&] { return c->stopped || !c->queue.empty(); });
@@ -130,14 +139,14 @@ inline void start(int cols, int rows, string id, bool setup) {
           return;
     }
   }).detach();
-  thread([c] {
+  thread([c, provider] {
     WaitForSingleObject(c->process.h, INFINITE);
-    post([c] {
-      if (running == c) {
+    post([c, provider] {
+      if (running(provider) == c) {
         c->stop();
-        running.reset();
-        if (selected)
-          status("Hermes exited · choose New Hermes to start");
+        running(provider).reset();
+        if (providers::current == provider)
+          status("Terminal exited · start a new session");
       }
     });
   }).detach();

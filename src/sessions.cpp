@@ -50,7 +50,7 @@ void page(unsigned gen, size_t offset) {
 }
 void openId(string sid) {
   get(base + escape(sid),
-      [sid](J d) { if (!hermes::selected) openTerminal(d.at("project").at("path"), sid); });
+      [sid](J d) { if (!providers::local()) openTerminal(d.at("project").at("path"), sid); });
 }
 void command(J row, string op) {
   auto sid = str(row, "sessionId"), path = base + escape(sid);
@@ -114,19 +114,19 @@ void clearSessions() {
   showRows();
 }
 void refresh() {
-  if (hermes::selected) {
+  if (providers::local()) {
     ++revision;
     sessions.clear();
     try {
       sessions = hermes::sessions();
-      status(to_string(sessions.size()) + " local Hermes sessions");
+      status(to_string(sessions.size()) + " local "+providers::name()+" sessions");
     } catch (const exception &e) {
       status(e.what());
     }
     showRows();
     return;
   }
-  if (!sessions.empty() && str(sessions.front(), "provider") == "hermes") {
+  if (!sessions.empty() && str(sessions.front(), "provider") != "codex") {
     sessions.clear();
     showRows();
   }
@@ -148,10 +148,10 @@ void sessionMenu(GtkListBoxRow *row, GdkEvent *event) {
     return;
   auto r = item(row);
   auto m = gtk_menu_new();
-  if (hermes::selected) {
+  if (providers::local()) {
     auto id = str(r, "sessionId");
-    menuEntry(m, "Resume in Hermes", [id] { openHermes(id); });
-    menuEntry(m, "Copy Hermes session ID", [id] { copyText(id); });
+    menuEntry(m, string("Resume in ")+providers::name(), [id] { openLocal(id); });
+    menuEntry(m, string("Copy ")+providers::name()+" session ID", [id] { copyText(id); });
     popup(m, event, GTK_WIDGET(row));
     return;
   }
@@ -219,7 +219,7 @@ void showRows() {
                            [](gpointer p) { delete static_cast<J *>(p); });
     auto line = box(false, 4);
     gtk_container_set_border_width(GTK_CONTAINER(line), 7);
-    bool marked = !hermes::selected &&
+    bool marked = !providers::local() &&
         unread::marked(config, str(r, "sessionId"), str(r, "lastActivity"));
     auto image =
         homeDir / "themes" / (themeName + (marked ? "0.png" : "1.png"));
@@ -272,10 +272,10 @@ void bindSessions() {
   g_signal_connect(listing, "row-activated",
                    G_CALLBACK(+[](GtkListBox *, GtkListBoxRow *r, gpointer) {
                      auto id = str(item(r), "sessionId");
-                     if ((str(item(r), "provider") == "hermes") != hermes::selected)
+                     if (str(item(r), "provider") != providers::key())
                        return;
-                     if (hermes::selected)
-                       openHermes(id);
+                     if (providers::local())
+                       openLocal(id);
                      else
                        openId(id);
                    }),

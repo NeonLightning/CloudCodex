@@ -180,7 +180,7 @@ inline void copyText(string value) {
 }
 inline GtkWidget *win = nullptr;
 int shell(int argc, char **argv);
-bool login(bool *local = nullptr);
+bool login(bool allowLocal = false);
 int desktop();
 void decorate(GtkWidget *window, GtkWidget *bar = nullptr);
 string windowStyle(const string &name);

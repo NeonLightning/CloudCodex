@@ -35,8 +35,9 @@ struct Parked {
   deque<vector<Cell>> history;
   int anchor = -1, endSel = -1, offset = 0;
   bool cursor = true;
-} parked;
-void exchangeScreens() {
+} screens[providers::Count];
+void exchangeScreens(providers::Id provider) {
+  auto &parked = screens[provider];
   swap(vt, parked.vt);
   swap(screen, parked.screen);
   swap(history, parked.history);
@@ -45,17 +46,19 @@ void exchangeScreens() {
   swap(offset, parked.offset);
   swap(cursor, parked.cursor);
 }
-bool background = false;
+providers::Id background = providers::Count;
 string cloudLabel, cloudId;
 void cloudStatus(string s) {
   cloudLabel = s;
-  if (!hermes::selected)
+  if (!providers::local())
     status(s);
 }
 void input(string data) {
-  if (hermes::selected != background) {
-    if (hermes::running && !data.empty())
-      hermes::running->send(move(data));
+  auto target =
+      background == providers::Count ? providers::current : background;
+  if (target != providers::Cloud) {
+    if (hermes::running(target) && !data.empty())
+      hermes::running(target)->send(move(data));
   } else if (active && !data.empty())
     active->send({{"type", "input"}, {"data", data}});
   offset = 0;
@@ -123,14 +126,16 @@ void resizeTerm() {
   offset = 0;
   if (vt)
     vterm_set_size(vt, rows, cols);
-  if (hermes::running)
-    hermes::running->resize(hermes::running->pc, {SHORT(cols), SHORT(rows)});
-  if (parked.vt) {
-    exchangeScreens();
-    background = true;
-    vterm_set_size(vt, rows, cols);
-    background = false;
-    exchangeScreens();
+  for (auto p : {providers::Cloud, providers::Hermes, providers::Copilot}) {
+    if (auto c = hermes::running(p))
+      c->resize(c->pc, {SHORT(cols), SHORT(rows)});
+    if (screens[p].vt) {
+      exchangeScreens(p);
+      background = p;
+      vterm_set_size(vt, rows, cols);
+      background = providers::Count;
+      exchangeScreens(p);
+    }
   }
   if (active)
     active->send({{"type", "resize"}, {"cols", cols}, {"rows", rows}});
@@ -180,12 +185,13 @@ void resetScreen() {
   InvalidateRect(term, nullptr, FALSE);
 }
 void openLocal(string id = "", bool setup = false) {
-  if (hermes::running) {
-    hermes::running->stop();
-    hermes::running.reset();
+  if (hermes::running()) {
+    hermes::running()->stop();
+    hermes::running().reset();
   }
   resetScreen();
-  status("LOCAL HERMES · " + hermes::profile);
+  status(providers::copilot() ? "LOCAL COPILOT"
+                              : "LOCAL HERMES · " + hermes::profile);
   hermes::start(cols, rows, id, setup);
 }
 void openShell(bool bash = false, string sid = "", string path = "") {
@@ -209,7 +215,7 @@ void output(string data) {
     return;
   vterm_input_write(vt, data.data(), data.size());
   vterm_screen_flush_damage(screen);
-  if (background || hermes::selected)
+  if (background != providers::Count || providers::local())
     return;
   if (data.find("› ") != string::npos)
     status("READY");
@@ -221,34 +227,36 @@ void output(string data) {
     status("TALKING");
   InvalidateRect(term, nullptr, FALSE);
 }
-void feedProvider(bool local, string data) {
-  bool hidden = local != hermes::selected;
+void feedProvider(providers::Id provider, string data) {
+  bool hidden = provider != providers::current;
   if (hidden) {
-    exchangeScreens();
-    background = true;
+    exchangeScreens(provider);
+    background = provider;
   }
   try {
     output(move(data));
   } catch (...) {
     if (hidden) {
-      exchangeScreens();
-      background = false;
+      exchangeScreens(provider);
+      background = providers::Count;
     }
     throw;
   }
   if (hidden) {
-    exchangeScreens();
-    background = false;
+    exchangeScreens(provider);
+    background = providers::Count;
   } else
     InvalidateRect(term, nullptr, FALSE);
 }
 void cloudOutput(string id, string data) {
   cloudId = id;
-  if (!hermes::selected)
+  if (!providers::local())
     viewSession(id);
-  feedProvider(false, move(data));
+  feedProvider(providers::Cloud, move(data));
 }
-void hermes::receive(string data) { feedProvider(true, move(data)); }
+void hermes::receive(providers::Id provider, string data) {
+  feedProvider(provider, move(data));
+}
 Cell cellAt(int y, int x) {
   Cell c{};
   y -= offset;

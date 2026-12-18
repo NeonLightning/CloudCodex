@@ -1,9 +1,10 @@
 #pragma once
 #include "../hermes_data.hpp"
+#include "../providers.hpp"
 #include "transport.hpp"
 
 namespace hermes {
-inline bool selected = false;
+
 inline string profile;
 inline fs::path env(const wchar_t *key) {
   auto s = _wgetenv(key);
@@ -27,6 +28,28 @@ inline fs::path basePath() {
   return p.parent_path().filename() == L"profiles"
              ? p.parent_path().parent_path()
              : p;
+}
+inline fs::path copilotExe() {
+  vector<fs::path> options{
+      env(L"CLOUDCODEX_COPILOT_EXE"),
+      env(L"LOCALAPPDATA") / L"Microsoft/WinGet/Links/copilot.exe",
+      env(L"LOCALAPPDATA") / L"GitHub CLI/copilot/copilot.exe",
+      env(L"APPDATA") / L"npm/node_modules/@github/copilot/node_modules/"
+                        L"@github/copilot-win32-x64/copilot.exe"};
+  wistringstream path(env(L"PATH").wstring());
+  wstring item;
+  while (getline(path, item, L';')) {
+    if (item.size() > 1 && item.front() == L'"' && item.back() == L'"')
+      item = item.substr(1, item.size() - 2);
+    if (fs::path(item).is_absolute())
+      options.push_back(fs::path(item) / L"copilot.exe");
+  }
+  for (auto &p : options) {
+    error_code ec;
+    if (p.is_absolute() && fs::is_regular_file(p, ec))
+      return p;
+  }
+  return {};
 }
 inline fs::path executable() {
   vector<fs::path> options{env(L"CLOUDCODEX_HERMES_EXE")};
@@ -89,6 +112,11 @@ inline vector<J> sessions() {
   if (profile != "default")
     folder = folder / L"profiles" / wide(profile);
   auto file = folder / L"state.db";
+  if (providers::copilot()) {
+    auto dir = env(L"COPILOT_HOME");
+    file = (dir.is_absolute() ? dir : env(L"USERPROFILE") / L".copilot") /
+           L"session-store.db";
+  }
   if (!fs::exists(file))
     return rows;
   static HMODULE dll =
@@ -102,9 +130,9 @@ inline vector<J> sessions() {
   void *handle = nullptr;
   int rc = open(utf(file.wstring()).c_str(), &handle, 1, nullptr);
   unique_ptr<void, decltype(close)> db(handle, close);
-  check(!rc, "Cannot read Hermes history. Use /sessions.");
+  check(!rc, "Cannot read local history.");
   rc = exec(
-      handle, sql,
+      handle, providers::copilot() ? providers::copilotSql : sql,
       [](void *context, int n, char **v, char **) -> int {
         try {
           if (n == 4 && v[0] && *v[0] && *v[0] != '-') {
@@ -114,7 +142,7 @@ inline vector<J> sessions() {
                  {"sessionTitle", v[1] ? v[1] : v[0]},
                  {"pinned", v[3] && *v[3] == '1'},
                  {"projectDisplayName",
-                  name.empty() ? "Local Hermes" : utf(name)}});
+                  name.empty() ? providers::name() : utf(name)}});
           }
           return 0;
         } catch (...) {
@@ -122,7 +150,7 @@ inline vector<J> sessions() {
         }
       },
       &rows, nullptr);
-  check(!rc, "Hermes history unavailable. Use /sessions.");
+  check(!rc, "Local history unavailable.");
   return rows;
 }
 } // namespace hermes

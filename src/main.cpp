@@ -4,11 +4,11 @@
 #include "protocol.hpp"
 #include <fontconfig/fontconfig.h>
 
-bool login(bool *local) {
+bool login(bool allowLocal) {
   auto d = gtk_dialog_new_with_buttons(
-      "CloudCodex — CloudCLI sign in", win ? GTK_WINDOW(win) : nullptr,
-      GTK_DIALOG_MODAL, "Cancel", GTK_RESPONSE_CANCEL, "Sign in",
-      GTK_RESPONSE_OK, nullptr);
+      allowLocal ? "CloudCodex — Sign in" : "CloudCodex — CloudCLI sign in",
+      win ? GTK_WINDOW(win) : nullptr, GTK_DIALOG_MODAL, "Cancel",
+      GTK_RESPONSE_CANCEL, "Sign in", GTK_RESPONSE_OK, nullptr);
   gtk_container_set_border_width(GTK_CONTAINER(d), 20);
   decorate(d);
   auto b = gtk_dialog_get_content_area(GTK_DIALOG(d));
@@ -18,6 +18,16 @@ bool login(bool *local) {
       GTK_LABEL(brand),
       "<span size='x-large' weight='bold'>&gt; CLOUDCODEX_</span>");
   pack(b, brand);
+  auto tabs = gtk_notebook_new();
+  pack(b, tabs, true);
+  auto page = [tabs](const char *name) {
+    auto panel = box(true, 8);
+    gtk_container_set_border_width(GTK_CONTAINER(panel), 12);
+    gtk_notebook_append_page(GTK_NOTEBOOK(tabs), panel, gtk_label_new(name));
+    return panel;
+  };
+  b = page("Codex");
+  pack(b, label("Sign in to the CloudCLI server that runs Codex."));
   auto field = [&](string name, string key) {
     pack(b, label(name));
     auto e = gtk_entry_new();
@@ -74,17 +84,45 @@ bool login(bool *local) {
   gtk_label_set_line_wrap(GTK_LABEL(err), true);
   pack(b, err);
   GtkWidget *profiles = nullptr;
-  if (local && !hermes::executable().empty()) {
+  constexpr int useHermes = 10, setupHermes = 11, useCopilot = 12,
+                setupCopilot = 13, deviceCopilot = 14;
+  auto localButton = [d](GtkWidget *panel, const char *title, int response) {
+    button(panel, title,
+           [d, response] { gtk_dialog_response(GTK_DIALOG(d), response); });
+  };
+  if (allowLocal && !hermes::executable().empty()) {
+    auto panel = page("Hermes");
+    pack(panel, label("Local Hermes profile"));
     profiles = gtk_combo_box_text_new();
-    pack(b, label("Local Hermes profile"));
-    pack(b, profiles);
-    for (const auto &name : hermes::profiles())
+    pack(panel, profiles);
+    for (auto &name : hermes::profiles())
       gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(profiles), name.c_str(),
                                 name.c_str());
     gtk_combo_box_set_active_id(GTK_COMBO_BOX(profiles),
                                 hermes::activeProfile().c_str());
-    gtk_dialog_add_button(GTK_DIALOG(d), "Local Hermes", GTK_RESPONSE_APPLY);
+    localButton(panel, "Use profile", useHermes);
+    localButton(panel, "Sign in with Hermes", setupHermes);
+    pack(panel, label("Hermes manages model providers and credentials."));
   }
+  if (allowLocal && !hermes::executable(true).empty()) {
+    auto panel = page("Copilot");
+    pack(panel, label("GitHub Copilot CLI"));
+    localButton(panel, "Use current GitHub account", useCopilot);
+    localButton(panel, "Sign in with GitHub in browser", setupCopilot);
+    localButton(panel, "Use device code", deviceCopilot);
+    pack(panel, label("Use /user in Copilot to switch GitHub accounts."));
+  }
+  gtk_notebook_set_show_tabs(GTK_NOTEBOOK(tabs),
+                             gtk_notebook_get_n_pages(GTK_NOTEBOOK(tabs)) > 1);
+  g_signal_connect(
+      tabs, "switch-page",
+      G_CALLBACK(+[](GtkNotebook *, GtkWidget *, guint index, gpointer dlg) {
+        auto submit = gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg),
+                                                         GTK_RESPONSE_OK);
+        gtk_widget_set_visible(submit, index == 0);
+        gtk_widget_set_sensitive(submit, index == 0);
+      }),
+      d);
   gtk_dialog_set_default_response(GTK_DIALOG(d), GTK_RESPONSE_OK);
   gtk_widget_show_all(d);
   gtk_widget_grab_focus(text(url).empty()    ? url
@@ -154,8 +192,7 @@ bool login(bool *local) {
       gtk_label_set_text(GTK_LABEL(err), "Signing in…");
       for (auto field : {url, user, pw, picker, forget})
         gtk_widget_set_sensitive(field, false);
-      gtk_dialog_set_response_sensitive(GTK_DIALOG(d), GTK_RESPONSE_APPLY,
-                                        false);
+      gtk_widget_set_sensitive(tabs, false);
       gtk_dialog_set_response_sensitive(GTK_DIALOG(d), GTK_RESPONSE_OK, false);
       g_autoptr(GCancellable) cancel = g_cancellable_new();
       struct Result {
@@ -192,8 +229,7 @@ bool login(bool *local) {
         gtk_widget_set_sensitive(field, true);
       gtk_widget_set_sensitive(
           forget, i >= 0 && (i != 0 || str(config, "auth_token").empty()));
-      gtk_dialog_set_response_sensitive(GTK_DIALOG(d), GTK_RESPONSE_APPLY,
-                                        true);
+      gtk_widget_set_sensitive(tabs, true);
       gtk_dialog_set_response_sensitive(GTK_DIALOG(d), GTK_RESPONSE_OK, true);
       g_autoptr(GBytes) bytes = result.bytes;
       auto r = decode(msg, bytes, result.error);
@@ -217,10 +253,18 @@ bool login(bool *local) {
       gtk_widget_grab_focus(pw);
     }
   }
-  if (!ok && profiles && response == GTK_RESPONSE_APPLY) {
+  if (!ok && profiles && (response == useHermes || response == setupHermes)) {
     if (auto id = gtk_combo_box_get_active_id(GTK_COMBO_BOX(profiles)))
       hermes::profile = id;
-    *local = true;
+    hermes::setup = response == setupHermes;
+    providers::current = providers::Hermes;
+    ok = true;
+  }
+  if (!ok && allowLocal &&
+      (response == useCopilot || response == setupCopilot || response == deviceCopilot)) {
+    providers::deviceCode = response == deviceCopilot;
+    hermes::setup = response != useCopilot;
+    providers::current = providers::Copilot;
     ok = true;
   }
   gtk_widget_destroy(d);
@@ -266,20 +310,25 @@ int main(int argc, char **argv) {
         str(config, "auth_token").empty() || str(config, "url").empty();
     for (int i = 1; i < argc; i++) {
       string arg = argv[i];
-      if (arg == "--hermes") {
+      if (arg == "--copilot") {
+        if (hermes::executable(true).empty())
+          throw runtime_error("Copilot CLI not found");
+        providers::current = providers::Copilot;
+      } else if (arg == "--hermes") {
         if (hermes::executable().empty())
           throw runtime_error("Hermes not found in PATH or ~/.local/bin");
-        hermes::selected = true;
+        providers::current = providers::Hermes;
       } else if (arg == "--login")
         signin = true;
       else if (arg == "--project" && i + 1 < argc)
         config["project"] = argv[++i];
       else {
-        cout << "cloudcodex [--login | --hermes] [--project PATH]" << endl;
+        cout << "cloudcodex [--login | --hermes | --copilot] [--project PATH]"
+             << endl;
         return 0;
       }
     }
-    if (hermes::selected)
+    if (providers::local())
       return desktop();
     if (!signin) {
       try {
@@ -305,7 +354,7 @@ int main(int argc, char **argv) {
         signin = true;
       }
     }
-    if (signin && !login(&hermes::selected))
+    if (signin && !login(true))
       return 0;
     if (!signin && argc > 1)
       save();

@@ -4,7 +4,7 @@ CloudCodex is a desktop terminal for CloudCLI. Browse saved sessions, open Codex
 
 For remote sessions, you need a running CloudCLI server and a CloudCLI account. Install and sign in to Codex on that server.
 
-On Linux and Windows you can also run [local Hermes](#local-hermes) without a CloudCLI account.
+On Linux and Windows you can also run [local Hermes](#local-hermes) or [GitHub Copilot](#github-copilot) without a CloudCLI account.
 
 [Browse the theme gallery](THEMES.md)
 
@@ -58,16 +58,26 @@ New Codex and Bash sessions start in the CloudCLI server’s working directory b
   </tr>
 </table>
 
+## GitHub Copilot
+
+Install GitHub Copilot CLI separately. CloudCodex looks for `copilot` on PATH or in `~/.local/bin` on Linux. Windows needs a native `copilot.exe` on PATH or at the path specified by `CLOUDCODEX_COPILOT_EXE`. Restart CloudCodex after installing it.
+
+1. Choose **Copilot** on the sign-in screen or launch with `--copilot`. Click the active Copilot header tab to reopen account options.
+2. Use your current GitHub account or choose browser sign-in and authorize in your default browser. Choose **Use device code** if the browser cannot return to this computer.
+3. After login exits, choose **New Copilot**. Use `/user` to switch accounts or `/logout` to sign out. Copilot CLI handles GitHub credentials.
+
+Press **F5** to refresh sessions from the local Copilot session index. Select a session to resume. **F8** cycles through available tabs and keeps their terminals running. Starting another login can replace the active Copilot terminal, so finish any running task first.
+
 ## Local Hermes
 
 Install the [Hermes Agent CLI](https://hermesagent.com/docs/getting-started/installation) separately. To start without a CloudCLI account, launch CloudCodex with `--hermes` or choose your local profile on the sign-in screen.
 
-- **Linux** looks for `hermes` on PATH or in `~/.local/bin`. Choose **Local Hermes** at sign-in.
-- **Windows** uses ConPTY and requires a native `hermes.exe`. Choose **Use Hermes** at sign-in. CloudCodex checks the Hermes home directory's `bin` folder, common virtual environments and PATH. For a custom installation, set `CLOUDCODEX_HERMES_EXE` to the absolute path of the CLI executable and restart CloudCodex. A WSL-only installation or a desktop GUI executable won't work here.
+- **Linux** looks for `hermes` on PATH or in `~/.local/bin`. Choose **Hermes** at sign-in.
+- **Windows** uses ConPTY and requires a native `hermes.exe`. Choose **Hermes** at sign-in. CloudCodex checks the Hermes home directory's `bin` folder, common virtual environments and PATH. For a custom installation, set `CLOUDCODEX_HERMES_EXE` to the absolute path of the CLI executable and restart CloudCodex. A WSL-only installation or a desktop GUI executable won't work here.
 
 Use **F8** or the **Hermes** and **Codex** header tabs to switch terminals. Both stay running while you switch. Hermes runs on this computer with your existing agent configuration and model provider. A new terminal starts in your home directory.
 
-Click the active **Hermes** tab again for your local profiles. Choose **Use profile** (Windows **Use Hermes**) to switch or **Sign in** (Windows **Set up login**) to run the interactive `hermes model` provider setup. After setup exits, click **New Hermes**. Hermes manages its own credentials.
+Click the active **Hermes** tab again for your local profiles. Choose **Use profile** (Windows **Use Hermes**) to switch or **Sign in** (Windows **Sign in with Hermes**) to run the interactive `hermes model` provider setup. After setup exits, click **New Hermes**. Hermes manages its own credentials.
 
 Press **F5** to refresh local sessions, then select one to resume. CloudCodex reads up to 1,000 visible local conversations from `$HERMES_HOME/state.db` (normally under `~/.hermes` on Linux or `%LOCALAPPDATA%\hermes` on Windows) in read-only mode. It skips archived, empty and gateway sessions. Press **F1** for command shortcuts or use `/help` in Hermes.
 
@@ -95,7 +105,7 @@ Click **?** beside **CLOUDCODEX** for the full shortcut list.
 | F5 | Refresh sessions |
 | F6 | Open account settings |
 | F7 | Draft text locally, then press Enter to paste it for review |
-| F8 | Switch between CloudCLI and local Hermes |
+| F8 | Cycle through Codex, Hermes and Copilot |
 | Ctrl + Shift + C | Copy selected terminal text |
 | Ctrl + V | Paste |
 | Ctrl + C | Interrupt the running command |

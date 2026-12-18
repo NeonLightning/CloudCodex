@@ -3,11 +3,12 @@
 #include <sqlite3.h>
 
 namespace hermes {
-string executable() {
-  g_autofree auto found = g_find_program_in_path("hermes");
+string executable(bool github) {
+  const char *name = github ? "copilot" : "hermes";
+  g_autofree auto found = g_find_program_in_path(name);
   if (found && g_path_is_absolute(found))
     return found;
-  auto local = fs::path(g_get_home_dir()) / ".local/bin/hermes";
+  auto local = fs::path(g_get_home_dir()) / ".local/bin" / name;
   return access(local.c_str(), X_OK) == 0 ? local.string() : "";
 }
 
@@ -57,11 +58,18 @@ string activeProfile() {
 }
 vector<J> sessions() {
   vector<J> rows;
+  bool github = providers::copilot();
   auto name = activeProfile();
   auto root = basePath();
   if (name != "default")
     root = root / "profiles" / name;
   auto file = root / "state.db";
+  if (github) {
+    auto dir = g_getenv("COPILOT_HOME");
+    file = (dir && *dir ? fs::path(dir)
+                        : fs::path(g_get_home_dir()) / ".copilot") /
+           "session-store.db";
+  }
   if (access(file.c_str(), F_OK) != 0)
     return rows;
   sqlite3 *handle = nullptr;
@@ -69,12 +77,11 @@ vector<J> sessions() {
       sqlite3_open_v2(file.c_str(), &handle, SQLITE_OPEN_READONLY, nullptr);
   unique_ptr<sqlite3, decltype(&sqlite3_close)> db(handle, sqlite3_close);
   if (rc != SQLITE_OK)
-    throw runtime_error(
-        "Cannot read Hermes sessions. Use /sessions in Hermes.");
+    throw runtime_error("Cannot read local sessions.");
   sqlite3_stmt *stmt = nullptr;
-  if (sqlite3_prepare_v2(handle, sql, -1, &stmt, nullptr) != SQLITE_OK)
-    throw runtime_error(
-        "Unsupported Hermes history format. Use /sessions in Hermes.");
+  if (sqlite3_prepare_v2(handle, github ? providers::copilotSql : sql, -1,
+                         &stmt, nullptr) != SQLITE_OK)
+    throw runtime_error("Unsupported local history format.");
   unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> query(stmt,
                                                               sqlite3_finalize);
   auto column = [stmt](int i) {
@@ -89,19 +96,20 @@ vector<J> sessions() {
     rows.push_back(
         {{"sessionId", id},
          {"sessionTitle", column(1)},
-         {"provider", "hermes"},
+         {"provider", providers::key()},
          {"pinned", sqlite3_column_int(stmt, 3) != 0},
-         {"projectDisplayName", dir.empty() ? "Local Hermes" : dir}});
+         {"projectDisplayName", dir.empty() ? providers::name() : dir}});
   }
   if (rc != SQLITE_DONE)
-    throw runtime_error("Hermes history unavailable. Try Refresh.");
+    throw runtime_error("Local history unavailable. Try Refresh.");
   return rows;
 }
 
 void spawn(VteTerminal *term, const string &id) {
-  auto exe = executable();
+  bool github = providers::copilot();
+  auto exe = executable(github);
   if (exe.empty()) {
-    status("Hermes not found in PATH or ~/.local/bin");
+    status(string(providers::name()) + " not found in PATH or ~/.local/bin");
     return;
   }
   // VTE merges its environment with the parent's. Drop package-specific
@@ -122,12 +130,13 @@ void spawn(VteTerminal *term, const string &id) {
   args.push_back(string("PATH=") + g_get_home_dir() + "/.local/bin:" +
                  (g_getenv("PATH") ? g_getenv("PATH") : "/usr/bin:/bin"));
   args.push_back(exe);
-  if (!profile.empty()) {
+  if (!github && !profile.empty()) {
     args.emplace_back("--profile");
     args.push_back(profile);
   }
   if (setup) {
-    args.emplace_back("model");
+    args.emplace_back(github ? "login" : "model");
+    if (github) args.emplace_back(providers::deviceCode ? "--device-code" : "--web-flow");
     setup = false;
   } else if (!id.empty()) {
     args.emplace_back("--resume");
@@ -137,7 +146,7 @@ void spawn(VteTerminal *term, const string &id) {
   for (auto &arg : args)
     argv.push_back(arg.data());
   argv.push_back(nullptr);
-  status("Hermes · local");
+  status(string(providers::name()) + " · local");
   vte_terminal_spawn_async(
       term, VTE_PTY_DEFAULT, g_get_home_dir(), argv.data(), nullptr,
       G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, -1, nullptr,

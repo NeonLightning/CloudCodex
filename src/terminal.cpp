@@ -116,7 +116,7 @@ gboolean activity(gpointer) {
 }
 } // namespace
 namespace {
-GtkWidget *parked = nullptr;
+GtkWidget *parked[providers::Count]{};
 string cloudSession;
 bool cloudConnected = false;
 string cloudState;
@@ -133,20 +133,21 @@ void resetActivity() {
 }
 } // namespace
 
-void toggleTerminal() {
-  if (!hermes::selected) {
+void toggleTerminal(providers::Id target) {
+  if (!providers::local()) {
     cloudConnected = connected;
     cloudState = gtk_label_get_text(GTK_LABEL(activityLabel));
   }
   resetActivity();
   if (termWidget)
     gtk_widget_hide(termWidget);
-  swap(parked, termWidget);
+  parked[providers::current]=termWidget;
+  termWidget=exchange(parked[target],nullptr);
   terminal = termWidget ? VTE_TERMINAL(termWidget) : nullptr;
-  hermes::selected = !hermes::selected;
+  providers::current=target;
   if (!termWidget) {
-    if (hermes::selected)
-      openHermes();
+    if (providers::local())
+      openLocal();
     else
       openTerminal(project(), "", "bash");
     return;
@@ -156,8 +157,8 @@ void toggleTerminal() {
   gtk_widget_grab_focus(termWidget);
   if (exited(termWidget)) {
     setActivity("EXITED");
-  } else if (hermes::selected) {
-    setActivity("HERMES");
+  } else if (providers::local()) {
+    setActivity(providers::copilot()?"COPILOT":"HERMES");
   } else {
     connected = cloudConnected;
     setActivity(cloudState);
@@ -166,21 +167,21 @@ void toggleTerminal() {
   }
 }
 
-bool hasParkedTerminal() { return parked != nullptr; }
+bool hasParkedTerminal() { return parked[providers::Hermes] || parked[providers::Copilot]; }
 
 void dropCloudTerminal() {
-  if (hermes::selected && parked) {
-    gtk_widget_destroy(parked);
-    parked = nullptr;
+  if (providers::local() && parked[providers::Cloud]) {
+    gtk_widget_destroy(parked[providers::Cloud]);
+    parked[providers::Cloud]=nullptr;
     cloudSession.clear();
     cloudConnected=false;
   }
 }
 
-void openHermes(string sid, string profile, bool setup) {
+void openLocal(string sid, string profile, bool setup) {
   if (termWidget && !exited(termWidget)) {
     auto dialog = gtk_message_dialog_new(GTK_WINDOW(win), GTK_DIALOG_MODAL,
-        GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "Replace the running Hermes terminal?");
+        GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "Replace the running %s terminal?",providers::name());
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog),
         "This closes the current local terminal and can interrupt a running task.");
     gtk_dialog_add_buttons(GTK_DIALOG(dialog), "Cancel", GTK_RESPONSE_CANCEL,
@@ -192,18 +193,18 @@ void openHermes(string sid, string profile, bool setup) {
     if (result != GTK_RESPONSE_ACCEPT)
       return;
   }
-  if (!profile.empty()) {
-    hermes::profile = profile;
+  if (!profile.empty() || setup) {
+    if(!providers::copilot())hermes::profile = profile;
     hermes::setup = setup;
     gtk_entry_set_text(GTK_ENTRY(searchBox), "");
     refresh();
   }
-  openTerminal("", sid, "hermes");
+  openTerminal("", sid, "local");
 }
 
 void openTerminal(string path, string sid, string mode) {
   resetActivity();
-  if (mode != "hermes")
+  if (mode != "local")
     cloudSession = sid;
   if (termWidget)
     gtk_widget_destroy(termWidget);
@@ -226,13 +227,13 @@ void openTerminal(string path, string sid, string mode) {
   g_signal_connect(termWidget, "key-press-event", G_CALLBACK(keys), nullptr);
   auto current = termWidget;
   action(termWidget, "window-title-changed", [current, mode, sid] {
-    if (mode == "hermes" || (current != termWidget && current != parked))
+    if (mode == "local" || (current != termWidget && current != parked[providers::Cloud]))
       return;
     auto t = vte_terminal_get_window_title(VTE_TERMINAL(current));
     if (!t)
       return;
     string title = t, prefix = "CloudCodex · ";
-    if (current == parked) {
+    if (current == parked[providers::Cloud]) {
       if (title.starts_with(prefix)) {
         cloudState = title.substr(prefix.size());
         cloudConnected = cloudState == "READY";
@@ -281,8 +282,8 @@ void openTerminal(string path, string sid, string mode) {
   bindTerminal();
   gtk_widget_show(termWidget);
   gtk_widget_grab_focus(termWidget);
-  if (mode == "hermes") {
-    setActivity("HERMES");
+  if (mode == "local") {
+    setActivity(providers::copilot()?"COPILOT":"HERMES");
     hermes::spawn(terminal, sid);
     return;
   }
