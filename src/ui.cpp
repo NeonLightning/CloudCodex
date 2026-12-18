@@ -1,3 +1,4 @@
+#include "updates.hpp"
 #include "protocol.hpp"
 #include "ui.hpp"
 #include "commands.hpp"
@@ -131,6 +132,76 @@ static void accountAction() {
   gtk_main_quit();
 }
 
+namespace {
+updates::State updateState;
+GtkWidget *settingsButton, *updateLabel, *checkButton, *releaseLink;
+
+void renderUpdates() {
+  gtk_button_set_label(GTK_BUTTON(settingsButton),
+                       updateState.result.newer ? "Settings ↑" : "Settings");
+  if (!updateLabel)
+    return;
+  gtk_label_set_text(GTK_LABEL(updateLabel), updateState.label().c_str());
+  gtk_widget_set_sensitive(checkButton, !updateState.checking);
+  gtk_widget_set_visible(releaseLink, updateState.result.newer);
+}
+
+void checkUpdates() {
+  if (updateState.checking)
+    return;
+  // A dedicated session never carries CloudCLI authentication or cookies.
+  g_autoptr(SoupSession) session = soup_session_new();
+  soup_session_set_user_agent(
+      session, (string("CloudCodex/") + updates::version).c_str());
+  soup_session_set_timeout(session, 12);
+  g_autoptr(SoupMessage) msg = request("GET", updates::api, nullptr, false);
+  updateState.checking = true;
+  renderUpdates();
+  soup_session_send_and_read_async(
+      session, msg, G_PRIORITY_DEFAULT, nullptr,
+      [](GObject *source, GAsyncResult *res, gpointer) {
+        auto session = SOUP_SESSION(source);
+        auto msg = soup_session_get_async_result_message(session, res);
+        GError *error = nullptr;
+        g_autoptr(GBytes) body =
+            soup_session_send_and_read_finish(session, res, &error);
+        try {
+          updateState.result = updates::evaluate(decode(msg, body, error));
+        } catch (const exception &) {
+          updateState.result = {};
+        }
+        updateState.checking = false;
+        renderUpdates();
+      },
+      nullptr);
+}
+
+void addUpdates(GtkWidget *content) {
+  auto row = box(false, 12);
+  pack(content, row);
+  checkButton = button(row, "Check for updates", checkUpdates);
+  auto toggle = gtk_check_button_new_with_label("Check for updates on startup");
+  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(toggle),
+                               updates::enabled(config));
+  action(toggle, "toggled", [toggle] {
+    config[updates::preference] =
+        bool(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle)));
+    savePreferences();
+  });
+  pack(row, toggle);
+  auto info = box(false, 8);
+  pack(content, info);
+  updateLabel = label("");
+  pack(info, updateLabel, true);
+  releaseLink = gtk_link_button_new_with_label(updates::page, "View release");
+  gtk_widget_set_no_show_all(releaseLink, true);
+  pack(info, releaseLink);
+  action(content, "destroy",
+         [] { updateLabel = checkButton = releaseLink = nullptr; });
+  renderUpdates();
+}
+} // namespace
+
 static void settings(bool picker, bool focusAccount = false) {
   auto d = dialog(picker ? "Choose theme" : "Settings", 890, 560);
   auto b = gtk_dialog_get_content_area(GTK_DIALOG(d));
@@ -234,6 +305,8 @@ static void settings(bool picker, bool focusAccount = false) {
   pack(row, reset);
   pack(row, font);
   pack(b, row);
+  if (!picker)
+    addUpdates(b);
   action(reset, "toggled", [=] {
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(reset)))
       config.erase("font");
@@ -362,7 +435,7 @@ int desktop() {
   css(button(toolbar, "New Codex", [] { openTerminal(project()); }), "new");
   button(toolbar, "Bash", [] { openTerminal(project(), "", "bash"); });
   button(toolbar, "Commands & Skills", help);
-  button(toolbar, "Settings", [] { settings(false); });
+  settingsButton = button(toolbar, "Settings", [] { settings(false); });
   gtk_widget_set_size_request(motif, 68, -1);
   decorate(win, toolbar);
   combo = gtk_combo_box_text_new();
@@ -424,6 +497,8 @@ int desktop() {
         return false;
       },
       nullptr);
+  if (updates::enabled(config))
+    checkUpdates();
   gtk_main();
   flushPreferences();
   return 0;

@@ -1,4 +1,5 @@
 #include "client.hpp"
+#include "updates.hpp"
 #include <fontconfig/fontconfig.h>
 
 bool login() {
@@ -119,6 +120,8 @@ bool login() {
                 {"theme", str(old, "theme", "terminal 80")},
                 {"auth_token", r["token"]}};
       config["show_sessions"] = old.value("show_sessions", true);
+      if (old.contains(updates::preference))
+        config[updates::preference] = old[updates::preference];
       if (old.contains("font"))
         config["font"] = old["font"];
       try {

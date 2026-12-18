@@ -62,13 +62,23 @@ Click **?** beside **CLOUDCODEX** for the full shortcut list.
 
 ## Privacy and updates
 
-Open **Settings → Sign out** to disconnect this client and remove its saved login and project path. Theme, font and sidebar preferences are kept. The sign-in screen opens again.
+Open **Settings → Sign out** to disconnect this client and remove its saved login and project path. Theme, font, sidebar and update preferences are kept. The sign-in screen opens again.
 
 The client saves a token after sign-in and discards the password. Linux uses libsodium with a per-user key in `~/.local/share/cloudcodex/credentials.key`. Windows uses DPAPI for the current user. The project path and display preferences remain readable.
 
-Keep your configuration and key private. Share the original release archive only. To update, close CloudCodex, extract the new version to a fresh folder, then copy your existing `config.json` into it on the same machine and user account.
+Keep your configuration and key private. Share the original release archive only.
+
+### Check for updates
+
+Open **Settings → Check for updates** to compare the installed version with the latest stable GitHub release. Enable **Check for updates on startup** to run this check in the background when the client opens. It defaults to off. Checks contact GitHub directly without sending your CloudCLI credentials, project path or session data.
+
+When a newer version is available, the toolbar shows **Settings ↑**. Choose **View release** in Settings to open the download page. CloudCodex leaves downloading and installation to you.
+
+To update, close CloudCodex, extract the new version to a fresh folder, then copy your existing `config.json` into it on the same machine and user account.
 
 ## Build from source
+
+For a release build, match the version in `src/updates.hpp` and the Windows manifest to the GitHub release tag.
 
 Build on Linux with a C++20 compiler. The scripts place packages and unpacked applications in `dist/`.
 

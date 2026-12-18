@@ -33,6 +33,7 @@ enum Id {
   Draft,
   Preview,
   Description,
+  UpdateCheck, UpdateStartup, UpdateStatus, ReleasePage,
   MinWindow, MaxWindow, CloseWindowId
 };
 enum class Mode { Shell, SignIn, Picker, Commands, Compose, Rename };
@@ -49,6 +50,7 @@ bool authenticated = false, busy = false;
 HBRUSH brush;
 unique_ptr<Gdiplus::Bitmap> preview, bar, side;
 int W, H;
+updates::State updateState;
 #include "chrome.hpp"
 HWND ctl(int id) { return widgets.at(id); }
 wstring text(int id) {
@@ -125,10 +127,15 @@ void layout(bool switching = false) {
     place(List, x, pick ? y : y + 46, pick ? 240 : W - 64,
           H - (pick ? 155 : 230));
     if (pick) {
-      place(Preview, 294, 60, W - 326, H - 228);
-      place(Description, 294, H - 158, W - 326, 32);
-      place(FontPicker, 294, H - 115, 158, 34);
-      place(ResetFont, 465, H - 115, 165, 34);
+      place(Preview, 294, 60, W - 326, H - 302);
+      place(Description, 294, H - 235, W - 326, 32);
+      place(FontPicker, 294, H - 200, 158, 34);
+      place(ResetFont, 465, H - 200, 165, 34);
+      place(UpdateCheck, 294, H - 154, 200, 34);
+      place(UpdateStartup, 506, H - 154, 280, 34);
+      place(UpdateStatus, 294, H - 111, W - 326, 46);
+      if (updateState.result.newer)
+        place(ReleasePage, 294, H - 60, 165, 36);
     }
     place(Apply, W - 192, H - 60, 160, 36);
     place(Close, 32, H - 60, 110, 36);
@@ -376,7 +383,46 @@ void sessionMenu(POINT pt) {
                   MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES)
     api(path + (id == 6 ? "?force=true" : "?force=false"), reload, "DELETE");
 }
+void renderUpdates() {
+  put(Settings, updateState.result.newer ? L"Settings ↑" : L"Settings");
+  put(UpdateStatus, wide(updateState.label()));
+  put(UpdateStartup, updates::enabled(config) ? L"Check on startup: On"
+                                             : L"Check on startup: Off");
+  put(UpdateCheck, updateState.checking ? L"Checking..." : L"Check for updates");
+  EnableWindow(ctl(UpdateCheck), !updateState.checking);
+  if (mode == Mode::Picker) {
+    if (updateState.result.newer)
+      place(ReleasePage, 294, H - 60, 165, 36);
+    else
+      ShowWindow(ctl(ReleasePage), SW_HIDE);
+  }
+}
+
+void checkUpdates() {
+  if (updateState.checking)
+    return;
+  updateState.checking = true;
+  renderUpdates();
+  thread([] {
+    updates::Result result;
+    try {
+      result = updates::evaluate(Request(updates::api, "", "GET").read());
+    } catch (const exception &) {
+      // Never surface transport details or remote error text in Settings.
+    }
+    post([result] {
+      updateState.result = result;
+      updateState.checking = false;
+      renderUpdates();
+    });
+  }).detach();
+}
+
 void connected() {
+  static bool firstConnection = true;
+  if (firstConnection && updates::enabled(config))
+    checkUpdates();
+  firstConnection = false;
   authenticated = true;
   busy = false;
   EnableWindow(ctl(Submit), true);
@@ -536,6 +582,25 @@ void action(int id) {
   case Help:
     help();
     break;
+  case UpdateCheck:
+    checkUpdates();
+    break;
+  case ReleasePage:
+    if (updateState.result.newer)
+      ShellExecuteW(mainWin, L"open", wide(updates::page).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    break;
+  case UpdateStartup: {
+    auto old = config;
+    config[updates::preference] = !updates::enabled(config);
+    try {
+      save();
+    } catch (const exception &e) {
+      config = old;
+      MessageBoxW(mainWin, wide(e.what()).c_str(), L"Cannot save preference", MB_ICONERROR);
+    }
+    renderUpdates();
+    break;
+  }
   case Settings:
     picker();
     break;
@@ -687,6 +752,11 @@ void initialize() {
   button(Close, L"Cancel");
   button(FontPicker, L"Choose font");
   button(ResetFont, L"Use theme font");
+  button(UpdateCheck, L"Check for updates");
+  button(UpdateStartup, L"");
+  add(UpdateStatus, L"STATIC", L"");
+  button(ReleasePage, L"View release");
+  renderUpdates();
   add(Preview, L"STATIC", L"", SS_OWNERDRAW);
   add(Description, L"STATIC", L"", SS_CENTER);
   term = add(999, L"CloudCodexTerminal", L"");
@@ -707,8 +777,10 @@ bool shortcut(MSG &m) {
       return true;
     }
     if (k == VK_RETURN) {
-      if (mode == Mode::Picker && GetFocus() == ctl(Login))
-        action(Login);
+      int id = GetDlgCtrlID(GetFocus());
+      if (mode == Mode::Picker && (id == Login || id == UpdateCheck ||
+                                   id == UpdateStartup || id == ReleasePage))
+        action(id);
       else
         action(mode == Mode::SignIn ? Submit : Apply);
       return true;
