@@ -1,6 +1,6 @@
-# CloudCodex themes
+# NeuralDeck themes
 
-Press **F4** in CloudCodex to switch themes. Open **Settings** to change the font. Select any preview below to see it at full size.
+Press **F4** in NeuralDeck to switch themes. Open **Settings** to change the font. Select any preview below to see it at full size.
 
 [Terminal colors](#terminal-colors) · [Hackers](#hackers) · [City and retro](#city-and-retro) · [Editing themes](#editing-themes)
 
@@ -119,11 +119,11 @@ Press **F4** in CloudCodex to switch themes. Open **Settings** to change the fon
   </tr>
 </table>
 
-[Back to CloudCodex](README.md)
+[Back to NeuralDeck](README.md)
 
 ## Editing themes
 
-Each theme uses matching filenames in `themes/`. Restart CloudCodex after editing the files.
+Each theme uses matching filenames in `themes/`. Restart NeuralDeck after editing the files.
 
 | File | What to edit |
 | --- | --- |

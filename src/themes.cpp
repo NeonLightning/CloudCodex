@@ -296,9 +296,9 @@ void applyTheme() {
     cssData += windowStyle(themeName);
     gtk_css_provider_load_from_data(provider, cssData.c_str(), -1, nullptr);
     gtk_label_set_text(GTK_LABEL(brand),
-                       themeName == "Terminal 80"      ? "> CLOUDCODEX_"
-                       : themeName == "Cyberpunk 2077" ? "CLOUD / CODEX"
-                                                       : "CLOUDCODEX");
+                       themeName == "Terminal 80"      ? "> NEURALDECK_"
+                       : themeName == "Cyberpunk 2077" ? "NEURAL / DECK"
+                                                       : "NEURALDECK");
     gtk_widget_queue_draw(win);
   }
   if (!terminal)

@@ -6,7 +6,7 @@
 
 bool login(bool allowLocal) {
   auto d = gtk_dialog_new_with_buttons(
-      allowLocal ? "CloudCodex — Sign in" : "CloudCodex — CloudCLI sign in",
+      allowLocal ? "NeuralDeck — Sign in" : "NeuralDeck — CloudCLI sign in",
       win ? GTK_WINDOW(win) : nullptr, GTK_DIALOG_MODAL, "Cancel",
       GTK_RESPONSE_CANCEL, "Sign in", GTK_RESPONSE_OK, nullptr);
   gtk_container_set_border_width(GTK_CONTAINER(d), 20);
@@ -16,7 +16,7 @@ bool login(bool allowLocal) {
   auto brand = label("");
   gtk_label_set_markup(
       GTK_LABEL(brand),
-      "<span size='x-large' weight='bold'>&gt; CLOUDCODEX_</span>");
+      "<span size='x-large' weight='bold'>&gt; NEURALDECK_</span>");
   pack(b, brand);
   auto tabs = gtk_notebook_new();
   pack(b, tabs, true);
@@ -281,16 +281,19 @@ int main(int argc, char **argv) {
       pthread_sigmask(SIG_BLOCK, &signals, nullptr);
     }
     homeDir = fs::canonical("/proc/self/exe").parent_path();
-    if (auto root = getenv("CLOUDCODEX_APPDIR"))
+    if (auto root = getenv("NEURALDECK_APPDIR"))
       homeDir = root;
     else if (!fs::exists(homeDir / "themes") &&
              fs::exists(homeDir.parent_path() / "themes"))
       homeDir = homeDir.parent_path();
     configFile = homeDir / "config.json";
-#ifdef CLOUDCODEX_APPIMAGE
+#ifdef NEURALDECK_APPIMAGE
     // The mounted AppImage only holds read-only program and theme files.
-    configFile = fs::path(g_get_user_config_dir()) / "cloudcodex/config.json";
+    configFile = fs::path(g_get_user_config_dir()) / "neuraldeck/config.json";
     fs::create_directories(configFile.parent_path());
+    const auto previous = fs::path(g_get_user_config_dir()) / "cloudcodex/config.json";
+    if (!fs::exists(configFile) && fs::is_regular_file(previous))
+      fs::copy_file(previous, configFile, fs::copy_options::skip_existing);
 #endif
     config = J::parse(ifstream(configFile), nullptr, false);
     if (!config.is_object())
@@ -323,7 +326,7 @@ int main(int argc, char **argv) {
       else if (arg == "--project" && i + 1 < argc)
         config["project"] = argv[++i];
       else {
-        cout << "cloudcodex [--login | --hermes | --copilot] [--project PATH]"
+        cout << "neuraldeck [--login | --hermes | --copilot] [--project PATH]"
              << endl;
         return 0;
       }

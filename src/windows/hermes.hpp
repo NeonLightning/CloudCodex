@@ -31,7 +31,7 @@ inline fs::path basePath() {
 }
 inline fs::path copilotExe() {
   vector<fs::path> options{
-      env(L"CLOUDCODEX_COPILOT_EXE"),
+      env(L"NEURALDECK_COPILOT_EXE"), env(L"CLOUDCODEX_COPILOT_EXE"),
       env(L"LOCALAPPDATA") / L"Microsoft/WinGet/Links/copilot.exe",
       env(L"LOCALAPPDATA") / L"GitHub CLI/copilot/copilot.exe",
       env(L"APPDATA") / L"npm/node_modules/@github/copilot/node_modules/"
@@ -52,7 +52,7 @@ inline fs::path copilotExe() {
   return {};
 }
 inline fs::path executable() {
-  vector<fs::path> options{env(L"CLOUDCODEX_HERMES_EXE")};
+  vector<fs::path> options{env(L"NEURALDECK_HERMES_EXE"), env(L"CLOUDCODEX_HERMES_EXE")};
   options.push_back(basePath() / L"bin/hermes.exe");
   auto agent = basePath() / L"hermes-agent";
   for (auto v : {L".venv", L"venv", L".hermes"})

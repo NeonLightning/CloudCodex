@@ -79,7 +79,7 @@ void check(bool ok, string why) {
 string protect(string input, bool encrypt) {
   DATA_BLOB in{(DWORD)input.size(), (BYTE *)input.data()}, out{};
   BOOL ok = encrypt
-                ? CryptProtectData(&in, L"CloudCodex", nullptr, nullptr,
+                ? CryptProtectData(&in, L"NeuralDeck", nullptr, nullptr,
                                    nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)
                 : CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr,
                                      CRYPTPROTECT_UI_FORBIDDEN, &out);
@@ -176,7 +176,7 @@ struct Request {
       throw runtime_error(
           "Use HTTPS or a loopback server without embedded credentials");
     session.set(
-        WinHttpOpen(L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) CloudCodex/1.0",
+        WinHttpOpen(L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) NeuralDeck/1.3",
                     WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0));
     WinHttpSetTimeouts(session.p, 10000, 10000, 15000, 20000);
     connection.set(WinHttpConnect(session.p, host.c_str(), u.nPort, 0));

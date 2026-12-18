@@ -30,7 +30,7 @@ int main(int argc, char **argv) {
   long offset;
   if (!(f >> offset) || offset <= 0)
     return 1;
-  char dir[] = "/tmp/cloudcodex-XXXXXX";
+  char dir[] = "/tmp/neuraldeck-XXXXXX";
   if (!mkdtemp(dir))
     return 1;
   auto extract = fork();
@@ -47,7 +47,7 @@ int main(int argc, char **argv) {
     auto id = fork();
     if (!id) {
       prctl(PR_SET_PDEATHSIG, SIGTERM);
-      setenv("CLOUDCODEX_APPDIR", root.c_str(), 1);
+      setenv("NEURALDECK_APPDIR", root.c_str(), 1);
       setenv("LD_LIBRARY_PATH", dir, 1);
       setenv("GIO_EXTRA_MODULES", (fs::path(dir) / "gio").c_str(), 1);
       execv((fs::path(dir) / "app").c_str(), argv);

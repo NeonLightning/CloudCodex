@@ -490,7 +490,7 @@ void sessionMenu(POINT pt) {
                   ((id == 6 ? L"Permanently delete " : L"Archive ") +
                    wide(title(j)) + L"?")
                       .c_str(),
-                  L"CloudCodex",
+                  L"NeuralDeck",
                   MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES)
     api(path + (id == 6 ? "?force=true" : "?force=false"), reload, "DELETE");
 }
@@ -888,7 +888,7 @@ void action(int id) {
       help += wide(key) + (strlen(key) > 7 ? L"\t" : L"\t\t") + wide(desc) +
               L"\r\n";
     }
-    MessageBoxW(mainWin, help.c_str(), L"CloudCodex — Keyboard shortcuts",
+    MessageBoxW(mainWin, help.c_str(), L"NeuralDeck — Keyboard shortcuts",
                 MB_OK);
     SetFocus(term);
     break;
@@ -1083,7 +1083,7 @@ void action(int id) {
   }
 }
 void initialize() {
-  add(Brand, L"STATIC", L"  CLOUDCODEX", SS_CENTERIMAGE);
+  add(Brand, L"STATIC", L"  NEURALDECK", SS_CENTERIMAGE);
   button(Hotkeys, L"?");
   button(MinWindow, L"Minimize");
   button(MaxWindow, L"Maximize or restore");
@@ -1112,7 +1112,7 @@ void initialize() {
   edit(Search);
   list(Sessions);
   add(Footer, L"STATIC", L"", SS_CENTERIMAGE);
-  add(Title, L"STATIC", L"> CLOUDCODEX    /    CloudCLI sign in",
+  add(Title, L"STATIC", L"> NEURALDECK    /    CloudCLI sign in",
       SS_CENTERIMAGE);
   int n = 0;
   for (auto name : {L"Server URL", L"Username", L"Password"})
@@ -1142,7 +1142,7 @@ void initialize() {
   renderUpdates();
   add(Preview, L"STATIC", L"", SS_OWNERDRAW);
   add(Description, L"STATIC", L"", SS_CENTER);
-  term = add(999, L"CloudCodexTerminal", L"");
+  term = add(999, L"NeuralDeckTerminal", L"");
   applyTheme();
 }
 bool shortcut(MSG &m) {
@@ -1412,14 +1412,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     wc.hInstance = instance;
     wc.lpfnWndProc = terminalProc;
     wc.hCursor = LoadCursorW(nullptr, IDC_IBEAM);
-    wc.lpszClassName = L"CloudCodexTerminal";
+    wc.lpszClassName = L"NeuralDeckTerminal";
     RegisterClassW(&wc);
-    wc.lpszClassName = L"CloudCodex";
+    wc.lpszClassName = L"NeuralDeck";
     wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = windowProc;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
-    mainWin = CreateWindowW(wc.lpszClassName, L"CloudCodex",
+    mainWin = CreateWindowW(wc.lpszClassName, L"NeuralDeck",
                             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                             CW_USEDEFAULT, CW_USEDEFAULT, 1160, 720, nullptr,
                             nullptr, instance, nullptr);
@@ -1429,11 +1429,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
                      SWP_NOACTIVATE);
     initialize();
     if (wstring(args) == L"--hermes" && !hasHermes)
-      throw runtime_error("Install hermes.exe or set CLOUDCODEX_HERMES_EXE.");
+      throw runtime_error("Install hermes.exe or set NEURALDECK_HERMES_EXE.");
     if (wstring(args) == L"--copilot") {
       if (!hasCopilot)
         throw runtime_error(
-            "Install copilot.exe or set CLOUDCODEX_COPILOT_EXE.");
+            "Install copilot.exe or set NEURALDECK_COPILOT_EXE.");
       authenticated = !field(config, "auth_token").empty();
       action(CopilotTab);
     } else if (wstring(args) == L"--hermes" && hasHermes) {
@@ -1467,7 +1467,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
       active->stop();
     ExitProcess(0);
   } catch (const exception &e) {
-    MessageBoxW(nullptr, wide(e.what()).c_str(), L"CloudCodex", MB_ICONERROR);
+    MessageBoxW(nullptr, wide(e.what()).c_str(), L"NeuralDeck", MB_ICONERROR);
     return 1;
   }
 }

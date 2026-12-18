@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=NeuralDeck
+Comment=Terminal for Codex, Hermes and GitHub Copilot
+Exec=neuraldeck
+Icon=neuraldeck
+Terminal=false
+Categories=Development;System;TerminalEmulator;

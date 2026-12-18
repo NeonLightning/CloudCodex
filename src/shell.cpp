@@ -21,7 +21,7 @@ J sizeFrame() {
           {"rows", max(2, int(s.ws_row))}};
 }
 void title(string value) {
-  cout << "\033]0;CloudCodex · " << value << "\007" << flush;
+  cout << "\033]0;NeuralDeck · " << value << "\007" << flush;
 }
 void message(SoupWebsocketConnection *, int type, GBytes *b, gpointer) {
   if (type != SOUP_WEBSOCKET_DATA_TEXT)

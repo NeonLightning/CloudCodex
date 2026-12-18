@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=CloudCodex
-Comment=Connect to Codex sessions on a CloudCLI server
-Exec=cloudcodex
-Icon=cloudcodex
-Terminal=false
-Categories=Development;System;TerminalEmulator;

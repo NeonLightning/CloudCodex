@@ -10,8 +10,15 @@ struct Key {
   explicit Key(bool create) {
     if (sodium_init() < 0)
       throw runtime_error("Cannot initialize libsodium");
-    auto dir = fs::path(g_get_home_dir()) / ".local/share/cloudcodex";
+    auto dir = fs::path(g_get_home_dir()) / ".local/share/neuraldeck";
     auto path = dir / "credentials.key";
+    // Reuse the original key for existing portable and AppImage installs.
+    const auto previous = dir.parent_path() / "cloudcodex/credentials.key";
+    if (!fs::exists(path) && fs::is_regular_file(previous)) {
+      fs::create_directories(dir);
+      if (link(previous.c_str(), path.c_str()) != 0 && errno != EEXIST)
+        path = previous;
+    }
     if (create && !fs::exists(path)) {
       fs::create_directories(dir);
       string temp = (dir / "key.XXXXXX").string();
@@ -37,7 +44,7 @@ struct Key {
     if (fd >= 0)
       close(fd);
     if (!ok)
-      throw runtime_error("Missing or unsafe CloudCodex key");
+      throw runtime_error("Missing or unsafe NeuralDeck key");
   }
 };
 } // namespace
@@ -87,7 +94,7 @@ void unlockConfig() {
         if (priv.contains(k))
           config[k] = priv[k];
     } catch (const exception &) {
-      fail("Could not unlock CloudCodex credentials. Sign in again.");
+      fail("Could not unlock NeuralDeck credentials. Sign in again.");
       return;
     }
   }

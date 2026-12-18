@@ -12,5 +12,5 @@ if [ ! -r /usr/lib64/libfontconfig.so.1 ] || [ ! -r /etc/fonts/fonts.conf ]; the
     export FONTCONFIG_FILE="$FONTCONFIG_PATH/fonts.conf"
 fi
 export XDG_DATA_DIRS="$base/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-unset CLOUDCODEX_APPDIR GTK_PATH GIO_EXTRA_MODULES
-exec "$base/usr/bin/cloudcodex" "$@"
+unset NEURALDECK_APPDIR GTK_PATH GIO_EXTRA_MODULES
+exec "$base/usr/bin/neuraldeck" "$@"

@@ -202,10 +202,10 @@ static void accountAction() {
     return;
   }
   // A fresh login process drops the old terminal, session list and callbacks.
-  unsetenv("CLOUDCODEX_REATTACH");
-  unsetenv("CLOUDCODEX_REATTACH_PROJECT");
+  unsetenv("NEURALDECK_REATTACH");
+  unsetenv("NEURALDECK_REATTACH_PROJECT");
   gtk_widget_destroy(termWidget);
-  execl("/proc/self/exe", "cloudcodex", "--login", nullptr);
+  execl("/proc/self/exe", "neuraldeck", "--login", nullptr);
   gtk_main_quit();
 }
 
@@ -229,7 +229,7 @@ void checkUpdates() {
   // A dedicated session never carries CloudCLI authentication or cookies.
   g_autoptr(SoupSession) session = soup_session_new();
   soup_session_set_user_agent(
-      session, (string("CloudCodex/") + updates::version).c_str());
+      session, (string("NeuralDeck/") + updates::version).c_str());
   soup_session_set_timeout(session, 12);
   g_autoptr(SoupMessage) msg = request("GET", updates::api, nullptr, false);
   updateState.checking = true;
@@ -570,7 +570,7 @@ void switchProvider(providers::Id target){
 
 int desktop() {
   win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-  gtk_window_set_title(GTK_WINDOW(win), "CloudCodex");
+  gtk_window_set_title(GTK_WINDOW(win), "NeuralDeck");
   gtk_window_set_default_size(GTK_WINDOW(win), 1350, 820);
   action(win, "destroy", [] { gtk_main_quit(); });
   g_signal_connect(win, "key-press-event", G_CALLBACK(shortcut), nullptr);
@@ -583,7 +583,7 @@ int desktop() {
   gtk_widget_set_valign(keys, GTK_ALIGN_CENTER);
   gtk_widget_set_tooltip_text(keys, "Keyboard shortcuts");
   atk_object_set_name(gtk_widget_get_accessible(keys), "Keyboard shortcuts");
-  brand = label("CLOUDCODEX");
+  brand = label("NEURALDECK");
   styleClass(brand, "app-title");
   pack(toolbar, brand);
   motif = gtk_drawing_area_new();
@@ -668,8 +668,8 @@ int desktop() {
           openLocal();
           return false;
         }
-        auto sid = getenv("CLOUDCODEX_REATTACH");
-        auto path = getenv("CLOUDCODEX_REATTACH_PROJECT");
+        auto sid = getenv("NEURALDECK_REATTACH");
+        auto path = getenv("NEURALDECK_REATTACH_PROJECT");
         openTerminal(sid && path ? path : project(), sid ? sid : "",
                      sid ? "reattach" : "bash");
         return false;

@@ -1,6 +1,6 @@
-# CloudCodex
+# NeuralDeck
 
-CloudCodex is a desktop terminal for CloudCLI. Browse saved sessions, open Codex, or run Bash in a project on your server. The client runs on Linux and Windows without Python.
+NeuralDeck brings Codex, Hermes and GitHub Copilot together in one desktop terminal. Switch between live sessions, resume past conversations or open Bash on your CloudCLI server. The client runs on Linux and Windows without Python.
 
 For remote sessions, you need a running CloudCLI server and a CloudCLI account. Install and sign in to Codex on that server.
 
@@ -8,16 +8,20 @@ On Linux and Windows you can also run [local Hermes](#local-hermes) or [GitHub C
 
 [Browse the theme gallery](THEMES.md)
 
+## Upgrading from CloudCodex
+
+Close the old app first. The Linux AppImage imports the previous configuration on first launch. For an extracted Linux or Windows package, copy your existing `config.json` into the new NeuralDeck folder on the same machine. Keep your existing Linux credentials key in place during the upgrade.
+
 ## Download
 
-Choose one package from the [latest release](https://github.com/NeonLightning/CloudCodex/releases/latest). The packages include [20 themes](THEMES.md), preview images, and fonts.
+Choose one package from the [latest release](https://github.com/NeonLightning/NeuralDeck/releases/latest). The packages include [20 themes](THEMES.md), preview images, and fonts.
 
 | Platform | Package | When to choose it |
 | --- | --- | --- |
-| Linux x86-64 | [CloudCodex-x86_64.AppImage](https://github.com/NeonLightning/CloudCodex/releases/latest/download/CloudCodex-x86_64.AppImage) | Single executable for current Linux desktops. See [AppImage instructions](#linux-appimage). |
-| Linux x86-64 | `CloudCodex-linux-x86_64-compact.tar.xz` | Smaller download with GTK 3 and VTE included. Requires compatible system libraries, including ICU 78, GLib, Pango, Cairo and GnuTLS. |
-| Linux x86-64 | `CloudCodex-linux-x86_64.tar.gz` | Bundles more libraries. Try this if the compact build reports a missing library. |
-| Windows x64 | `CloudCodex-windows-x64.7z` | Native Windows client using Win32 and libvterm. |
+| Linux x86-64 | [NeuralDeck-x86_64.AppImage](https://github.com/NeonLightning/NeuralDeck/releases/latest/download/NeuralDeck-x86_64.AppImage) | Single executable for current Linux desktops. See [AppImage instructions](#linux-appimage). |
+| Linux x86-64 | `NeuralDeck-linux-x86_64-compact.tar.xz` | Smaller download with GTK 3 and VTE included. Requires compatible system libraries, including ICU 78, GLib, Pango, Cairo and GnuTLS. |
+| Linux x86-64 | `NeuralDeck-linux-x86_64.tar.gz` | Bundles more libraries. Try this if the compact build reports a missing library. |
+| Windows x64 | `NeuralDeck-windows-x64.7z` | Native Windows client using Win32 and libvterm. |
 
 The two Linux tar archives were tested on CachyOS. Both need a compatible glibc, GNU tar at `/usr/bin/tar`, zstd, and permission to run programs from `/tmp`. The unsigned Windows build was tested under Wine with a simulated server. Native Windows testing is still pending.
 
@@ -26,18 +30,18 @@ The two Linux tar archives were tested on CachyOS. Both need a compatible glibc,
 The x86-64 AppImage bundles the themes, fonts, GTK 3 and VTE. It targets current CachyOS and Bazzite desktops with glibc 2.41 or newer. Tested on CachyOS and in a Fedora 44 container. Direct Bazzite testing is still pending. Run these commands in the folder where you saved the download.
 
 ```sh
-chmod +x CloudCodex-x86_64.AppImage
-./CloudCodex-x86_64.AppImage
+chmod +x NeuralDeck-x86_64.AppImage
+./NeuralDeck-x86_64.AppImage
 ```
 
-If FUSE is unavailable, run `./CloudCodex-x86_64.AppImage --appimage-extract-and-run`. In Bazzite, you can also use [Gear Lever](https://docs.bazzite.gg/Installing_and_Managing_Software/AppImage/) for desktop integration.
+If FUSE is unavailable, run `./NeuralDeck-x86_64.AppImage --appimage-extract-and-run`. In Bazzite, you can also use [Gear Lever](https://docs.bazzite.gg/Installing_and_Managing_Software/AppImage/) for desktop integration.
 
-Sign in on first launch. The AppImage stores settings separately from the extracted packages in `$XDG_CONFIG_HOME/cloudcodex/config.json` (normally `~/.config/cloudcodex/config.json`). To upgrade, close the app and replace the AppImage. Keep the login key on the same machine.
+Sign in on first launch. The AppImage stores settings separately from the extracted packages in `$XDG_CONFIG_HOME/neuraldeck/config.json` (normally `~/.config/neuraldeck/config.json`). To upgrade, close the app and replace the AppImage. Keep the login key on the same machine.
 
 ## Get started with the archives
 
 1. Extract the entire archive into a private folder you can write to. Keep `themes/` and `config.json` beside the executable.
-2. Run `./cloudcodex` on Linux or double-click `cloudcodex.exe` on Windows.
+2. Run `./neuraldeck` on Linux or double-click `neuraldeck.exe` on Windows.
 3. Enter your CloudCLI server URL, username and password. Use HTTPS for remote connections.
 4. Choose **New Codex**, **Bash**, or a saved session from the sidebar.
 
@@ -60,7 +64,7 @@ New Codex and Bash sessions start in the CloudCLI server’s working directory b
 
 ## GitHub Copilot
 
-Install GitHub Copilot CLI separately. CloudCodex looks for `copilot` on PATH or in `~/.local/bin` on Linux. Windows needs a native `copilot.exe` on PATH or at the path specified by `CLOUDCODEX_COPILOT_EXE`. Restart CloudCodex after installing it.
+Install GitHub Copilot CLI separately. NeuralDeck looks for `copilot` on PATH or in `~/.local/bin` on Linux. Windows needs a native `copilot.exe` on PATH or at the path specified by `NEURALDECK_COPILOT_EXE`. Restart NeuralDeck after installing it.
 
 1. Choose **Copilot** on the sign-in screen or launch with `--copilot`. Click the active Copilot header tab to reopen account options.
 2. Use your current GitHub account or choose browser sign-in and authorize in your default browser. Choose **Use device code** if the browser cannot return to this computer.
@@ -70,16 +74,16 @@ Press **F5** to refresh sessions from the local Copilot session index. Select a 
 
 ## Local Hermes
 
-Install the [Hermes Agent CLI](https://hermesagent.com/docs/getting-started/installation) separately. To start without a CloudCLI account, launch CloudCodex with `--hermes` or choose your local profile on the sign-in screen.
+Install the [Hermes Agent CLI](https://hermesagent.com/docs/getting-started/installation) separately. To start without a CloudCLI account, launch NeuralDeck with `--hermes` or choose your local profile on the sign-in screen.
 
 - **Linux** looks for `hermes` on PATH or in `~/.local/bin`. Choose **Hermes** at sign-in.
-- **Windows** uses ConPTY and requires a native `hermes.exe`. Choose **Hermes** at sign-in. CloudCodex checks the Hermes home directory's `bin` folder, common virtual environments and PATH. For a custom installation, set `CLOUDCODEX_HERMES_EXE` to the absolute path of the CLI executable and restart CloudCodex. A WSL-only installation or a desktop GUI executable won't work here.
+- **Windows** uses ConPTY and requires a native `hermes.exe`. Choose **Hermes** at sign-in. NeuralDeck checks the Hermes home directory's `bin` folder, common virtual environments and PATH. For a custom installation, set `NEURALDECK_HERMES_EXE` to the absolute path of the CLI executable and restart NeuralDeck. A WSL-only installation or a desktop GUI executable won't work here.
 
 Use **F8** or the **Hermes** and **Codex** header tabs to switch terminals. Both stay running while you switch. Hermes runs on this computer with your existing agent configuration and model provider. A new terminal starts in your home directory.
 
 Click the active **Hermes** tab again for your local profiles. Choose **Use profile** (Windows **Use Hermes**) to switch or **Sign in** (Windows **Sign in with Hermes**) to run the interactive `hermes model` provider setup. After setup exits, click **New Hermes**. Hermes manages its own credentials.
 
-Press **F5** to refresh local sessions, then select one to resume. CloudCodex reads up to 1,000 visible local conversations from `$HERMES_HOME/state.db` (normally under `~/.hermes` on Linux or `%LOCALAPPDATA%\hermes` on Windows) in read-only mode. It skips archived, empty and gateway sessions. Press **F1** for command shortcuts or use `/help` in Hermes.
+Press **F5** to refresh local sessions, then select one to resume. NeuralDeck reads up to 1,000 visible local conversations from `$HERMES_HOME/state.db` (normally under `~/.hermes` on Linux or `%LOCALAPPDATA%\hermes` on Windows) in read-only mode. It skips archived, empty and gateway sessions. Press **F1** for command shortcuts or use `/help` in Hermes.
 
 ## Saved CloudCLI logins
 
@@ -91,11 +95,11 @@ Use **Forget saved login** (Windows **Forget**) for an inactive account. Use **S
 
 Drag an empty part of the toolbar to move the window. Double-click it to maximize or restore. The window controls match the active theme.
 
-Refresh with **F5** to see new activity. An alternate icon, dot or Windows asterisk marks sessions with activity since you last opened them. CloudCodex treats the first list as read and keeps encrypted read times on this device until sign-out. CloudCLI supplies activity timestamps, so changes other than messages can also trigger a marker.
+Refresh with **F5** to see new activity. An alternate icon, dot or Windows asterisk marks sessions with activity since you last opened them. NeuralDeck treats the first list as read and keeps encrypted read times on this device until sign-out. CloudCLI supplies activity timestamps, so changes other than messages can also trigger a marker.
 
 Right-click a session to pin, rename, fork, archive, delete, or copy its ID. Use **Hide** to collapse the sidebar and the arrow tab to bring it back. **Settings** lets you override the theme font.
 
-Click **?** beside **CLOUDCODEX** for the full shortcut list.
+Click **?** beside **NEURALDECK** for the full shortcut list.
 
 | Key | Action |
 | --- | --- |
@@ -114,7 +118,7 @@ Click **?** beside **CLOUDCODEX** for the full shortcut list.
 
 Open **Settings → Sign out** to disconnect this client and remove its saved login and project path. Theme, font, sidebar and update preferences are kept. An open Hermes terminal stays available after CloudCLI sign-out.
 
-The client saves a token after sign-in and discards the password. Linux uses libsodium with a per-user key in `~/.local/share/cloudcodex/credentials.key`. Windows uses DPAPI for the current user. The project path and display preferences remain readable.
+The client saves a token after sign-in and discards the password. Linux uses libsodium with a per-user key in `~/.local/share/neuraldeck/credentials.key`. Windows uses DPAPI for the current user. The project path and display preferences remain readable.
 
 Keep your configuration and key private. Share the original release archive only.
 
@@ -122,9 +126,9 @@ Keep your configuration and key private. Share the original release archive only
 
 Open **Settings → Check for updates** to compare the installed version with the latest stable GitHub release. Enable **Check for updates on startup** to run this check in the background when the client opens. It defaults to off. Checks contact GitHub directly without sending your CloudCLI credentials, project path or session data.
 
-When a newer version is available, the toolbar shows **Settings ↑**. Choose **View release** in Settings to open the download page. CloudCodex leaves downloading and installation to you.
+When a newer version is available, the toolbar shows **Settings ↑**. Choose **View release** in Settings to open the download page. NeuralDeck leaves downloading and installation to you.
 
-To update an archive installation, close CloudCodex, extract the new version to a fresh folder, then copy your existing `config.json` into it on the same machine and user account.
+To update an archive installation, close NeuralDeck, extract the new version to a fresh folder, then copy your existing `config.json` into it on the same machine and user account.
 
 ## Build from source
 
@@ -145,7 +149,7 @@ Use `./build-linux.sh system` for a smaller package that relies on system librar
 
 ### Build the Linux AppImage
 
-On x86-64 Linux, install Docker, curl and the standard GNU command-line tools. With Docker running, use `./build-appimage.sh`. It checks the SHA-256 digest of the pinned AppImage runtime, builds in Debian 13 and writes `dist/CloudCodex-x86_64.AppImage`. The first build downloads a compiler and the GTK development libraries into a local container image. Docker is only needed to build the file.
+On x86-64 Linux, install Docker, curl and the standard GNU command-line tools. With Docker running, use `./build-appimage.sh`. It checks the SHA-256 digest of the pinned AppImage runtime, builds in Debian 13 and writes `dist/NeuralDeck-x86_64.AppImage`. The first build downloads a compiler and the GTK development libraries into a local container image. Docker is only needed to build the file.
 
 ### Windows cross-build
 

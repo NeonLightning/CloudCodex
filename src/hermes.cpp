@@ -115,8 +115,8 @@ void spawn(VteTerminal *term, const string &id) {
   // VTE merges its environment with the parent's. Drop package-specific
   // paths before Hermes starts its own Python runtime and subprocesses.
   vector<string> args{"/usr/bin/env"};
-  for (auto key : {"CLOUDCODEX_REATTACH", "CLOUDCODEX_REATTACH_PROJECT",
-                   "CLOUDCODEX_APPDIR", "APPIMAGE", "APPDIR", "ARGV0", "OWD",
+  for (auto key : {"NEURALDECK_REATTACH", "NEURALDECK_REATTACH_PROJECT",
+                   "NEURALDECK_APPDIR", "APPIMAGE", "APPDIR", "ARGV0", "OWD",
                    "LD_LIBRARY_PATH", "GIO_EXTRA_MODULES", "GIO_MODULE_DIR",
                    "GSETTINGS_SCHEMA_DIR", "GDK_PIXBUF_MODULE_FILE",
                    "FONTCONFIG_PATH", "FONTCONFIG_FILE"}) {

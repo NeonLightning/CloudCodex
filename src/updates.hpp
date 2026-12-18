@@ -8,11 +8,11 @@
 
 namespace updates {
 // Keep this in sync with the release tag and Windows manifest.
-inline constexpr char version[] = "1.2.0";
+inline constexpr char version[] = "1.3.0";
 inline constexpr char api[] =
-    "https://api.github.com/repos/NeonLightning/CloudCodex/releases/latest";
+    "https://api.github.com/repos/NeonLightning/NeuralDeck/releases/latest";
 inline constexpr char page[] =
-    "https://github.com/NeonLightning/CloudCodex/releases/latest";
+    "https://github.com/NeonLightning/NeuralDeck/releases/latest";
 inline constexpr char preference[] = "check_updates_on_start";
 inline bool enabled(const nlohmann::json &config) {
   return config.contains(preference) && config.at(preference) == true;
@@ -59,7 +59,7 @@ struct State {
   bool checking = false;
   Result result{""};
   std::string label() const {
-    std::string text = std::string("CloudCodex ") + version;
+    std::string text = std::string("NeuralDeck ") + version;
     if (checking)
       return text + "   /   Checking...";
     return result.message.empty() ? text : text + "   /   " + result.message;

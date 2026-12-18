@@ -232,7 +232,7 @@ void openTerminal(string path, string sid, string mode) {
     auto t = vte_terminal_get_window_title(VTE_TERMINAL(current));
     if (!t)
       return;
-    string title = t, prefix = "CloudCodex · ";
+    string title = t, prefix = "NeuralDeck · ";
     if (current == parked[providers::Cloud]) {
       if (title.starts_with(prefix)) {
         cloudState = title.substr(prefix.size());
