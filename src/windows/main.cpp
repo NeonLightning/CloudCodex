@@ -275,10 +275,24 @@ void populate() {
       continue;
     visible.push_back(j);
     auto line = (j.value("pinned", false) ? L"★  " : L"  ") + wide(t);
+    if (unread::marked(config, field(j, "sessionId"), field(j, "lastActivity")))
+      line = L"* " + line;
     if (themeName == L"Acid Burn")
       line = (visible.size() < 10 ? L"0" : L"") + to_wstring(visible.size()) + line;
     SendMessageW(ctl(Sessions), LB_ADDSTRING, 0, (LPARAM)line.c_str());
   }
+}
+void viewSession(const string &id) {
+  if (!unread::viewing(config, id))
+    return;
+  if (!id.empty()) {
+    auto top = SendMessageW(ctl(Sessions), LB_GETTOPINDEX, 0, 0);
+    auto selected = SendMessageW(ctl(Sessions), LB_GETCURSEL, 0, 0);
+    populate();
+    SendMessageW(ctl(Sessions), LB_SETCURSEL, selected, 0);
+    SendMessageW(ctl(Sessions), LB_SETTOPINDEX, top, 0);
+  }
+  save();
 }
 const string base = "/api/providers/sessions/";
 struct Load {
@@ -301,6 +315,8 @@ struct Load {
       if (seen.insert(field(j, "sessionId")).second)
         sessions.push_back(j);
     populate();
+    if (unread::initialize(config))
+      save();
   }
 };
 void page(shared_ptr<Load> group, size_t start) {
@@ -620,6 +636,7 @@ void action(int id) {
       }
       ++account;
       authenticated = false;
+      unread::active.clear();
       if (active) {
         active->stop();
         active.reset();
@@ -955,6 +972,7 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
     }
     case WM_DESTROY:
       PostQuitMessage(0);
+      viewSession({});
       return 0;
     }
   } catch (const exception &e) {

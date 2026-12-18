@@ -8,6 +8,7 @@
 #include <set>
 #include "../commands.hpp"
 #include "../protocol.hpp"
+#include "../unread.hpp"
 #include <atomic>
 #include <commdlg.h>
 #include <condition_variable>
@@ -89,7 +90,7 @@ string protect(string input, bool encrypt) {
 void save() {
   J pub = config, priv = J::object();
   pub.erase("password");
-  for (auto k : {"username", "auth_token", "api_key", "url"})
+  for (auto k : {"username", "auth_token", "api_key", "url", unread::key})
     if (pub.contains(k)) {
       priv[k] = pub[k];
       pub.erase(k);
@@ -114,7 +115,7 @@ void load() {
   if (config.contains("credentials_dpapi")) {
     auto blob = config.at("credentials_dpapi");
     config.erase("credentials_dpapi");
-    for (auto k : {"username", "auth_token", "api_key", "url"})
+    for (auto k : {"username", "auth_token", "api_key", "url", unread::key})
       config.erase(k);
     try {
       auto bytes = blob.get<vector<uint8_t>>();
@@ -275,6 +276,7 @@ struct Socket {
 };
 shared_ptr<Socket> active;
 void output(string);
+void viewSession(const string &id);
 void startSocket(J init) {
   if (active)
     active->stop();
@@ -284,7 +286,9 @@ void startSocket(J init) {
   auto cols = init["cols"].get<int>(), rows = init["rows"].get<int>();
   for (int w : {cols - 1, cols})
     s->send({{"type", "resize"}, {"cols", w}, {"rows", rows}});
-  thread([s, url, token] {
+  viewSession({});
+  auto id = init.value("hasSession", false) ? field(init, "sessionId") : string{};
+  thread([s, url, token, id] {
     try {
       Request req(url + "/shell", token, "GET", "", true);
       auto ws = WinHttpWebSocketCompleteUpgrade(req.request.p, 0);
@@ -336,9 +340,11 @@ void startSocket(J init) {
         auto msg = J::parse(raw, nullptr, false);
         raw.clear();
         if (field(msg, "type") == "output")
-          post([s, data = field(msg, "data")] {
-            if (active == s)
+          post([s, id, data = field(msg, "data")] {
+            if (active == s) {
+              viewSession(id);
               output(data);
+            }
           });
         if (field(msg, "type") == "error")
           throw runtime_error(field(msg, "message", "Shell error"));
@@ -346,8 +352,10 @@ void startSocket(J init) {
     } catch (const exception &e) {
       s->stop();
       post([s, why = string(e.what())] {
-        if (active == s)
+        if (active == s) {
+          viewSession({});
           status(why);
+        }
       });
     }
   }).detach();

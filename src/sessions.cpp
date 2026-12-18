@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "unread.hpp"
 namespace {
 vector<J> sessions, buffer;
 unsigned revision = 0;
@@ -26,6 +27,8 @@ void publish() {
   for (auto &r : buffer)
     if (seen.insert(str(r, "sessionId")).second)
       sessions.push_back(move(r));
+  if (unread::initialize(config))
+    savePreferences();
   showRows();
   status(to_string(sessions.size()) + " sessions loaded");
 }
@@ -150,6 +153,32 @@ void sessionMenu(GtkListBoxRow *row, GdkEvent *event) {
   add("Delete session", "Delete");
   popup(m, event, GTK_WIDGET(row));
 }
+void viewSession(const string &id) {
+  if (!unread::viewing(config, id))
+    return;
+  savePreferences();
+  if (id.empty())
+    return;
+  for (int i = 0;
+       auto row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(listing), i++);) {
+    if (str(item(row), "sessionId") != id)
+      continue;
+    auto marker =
+        static_cast<GtkWidget *>(g_object_get_data(G_OBJECT(row), "unread"));
+    if (marker) {
+      auto normal = homeDir / "themes" / (themeName + "1.png");
+      if (GTK_IS_IMAGE(marker) && fs::exists(normal))
+        gtk_image_set_from_file(GTK_IMAGE(marker), normal.c_str());
+      else {
+        gtk_widget_set_no_show_all(marker, true);
+        gtk_widget_hide(marker);
+      }
+      gtk_widget_set_tooltip_text(marker, nullptr);
+      g_object_set_data(G_OBJECT(row), "unread", nullptr);
+    }
+    break;
+  }
+}
 void showRows() {
   auto kids = gtk_container_get_children(GTK_CONTAINER(listing));
   for (auto it = kids; it; it = it->next)
@@ -162,9 +191,19 @@ void showRows() {
                            [](gpointer p) { delete static_cast<J *>(p); });
     auto line = box(false, 4);
     gtk_container_set_border_width(GTK_CONTAINER(line), 7);
-    auto image = homeDir / "themes" / (themeName + (idx ? "1" : "0") + ".png");
-    if (fs::exists(image))
-      pack(line, gtk_image_new_from_file(image.c_str()));
+    bool marked =
+        unread::marked(config, str(r, "sessionId"), str(r, "lastActivity"));
+    auto image =
+        homeDir / "themes" / (themeName + (marked ? "0.png" : "1.png"));
+    if (marked || fs::exists(image)) {
+      auto icon = fs::exists(image) ? gtk_image_new_from_file(image.c_str())
+                                    : label("●");
+      if (marked) {
+        gtk_widget_set_tooltip_text(icon, "Unread activity");
+        g_object_set_data(G_OBJECT(row), "unread", icon);
+      }
+      pack(line, icon);
+    }
     if (themeName == "Blade" || themeName == "Acid Burn") {
       auto num = label((idx < 9 ? "0" : string()) + to_string(idx + 1));
       styleClass(num, "dim-label");

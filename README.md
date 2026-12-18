@@ -44,6 +44,8 @@ The Linux packages were tested on CachyOS. Both need a compatible glibc, GNU tar
 
 Drag an empty part of the toolbar to move the window. Double-click it to maximize or restore. The window controls match the active theme.
 
+Refresh with **F5** to see new activity. An alternate icon, dot or Windows asterisk marks sessions with activity since you last opened them. CloudCodex treats the first list as read and keeps encrypted read times on this device until sign-out. CloudCLI supplies activity timestamps, so changes other than messages can also trigger a marker.
+
 Right-click a session to pin, rename, fork, archive, delete, or copy its ID. Use **Hide** to collapse the sidebar and the arrow tab to bring it back. **Settings** lets you override the theme font.
 
 Click **?** beside **CLOUDCODEX** for the full shortcut list.

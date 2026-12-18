@@ -120,6 +120,7 @@ void openTerminal(string path, string sid, string mode) {
     g_source_remove(pendingActivity);
     pendingActivity = 0;
   }
+  viewSession({});
   connected = false;
   if (termWidget)
     gtk_widget_destroy(termWidget);
@@ -141,7 +142,7 @@ void openTerminal(string path, string sid, string mode) {
                    nullptr);
   g_signal_connect(termWidget, "key-press-event", G_CALLBACK(keys), nullptr);
   auto current = termWidget;
-  action(termWidget, "window-title-changed", [current, mode] {
+  action(termWidget, "window-title-changed", [current, mode, sid] {
     if (current != termWidget)
       return;
     auto t = vte_terminal_get_window_title(terminal);
@@ -151,12 +152,15 @@ void openTerminal(string path, string sid, string mode) {
     if (title.starts_with(prefix)) {
       auto state = title.substr(prefix.size());
       connected = state == "READY";
+      viewSession(connected ? sid : string{});
       setActivity(state);
     } else {
       // VTE can coalesce the bridge's READY and the program's first OSC title.
       if (string(gtk_label_get_text(GTK_LABEL(activityLabel))) ==
           "CONNECTING") {
         connected = mode != "bash";
+        if (connected)
+          viewSession(sid);
         setActivity(connected ? "READY" : "SHELL");
         if (connected && !pendingActivity)
           pendingActivity = g_timeout_add(150, activity, nullptr);
@@ -173,6 +177,7 @@ void openTerminal(string path, string sid, string mode) {
   g_signal_connect(termWidget, "child-exited",
                    G_CALLBACK(+[](GtkWidget *w, int, gpointer) {
                      if (w == termWidget) {
+                       viewSession({});
                        connected = false;
                        setActivity("EXITED");
                        status("Shell exited");

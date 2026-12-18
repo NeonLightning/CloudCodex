@@ -500,6 +500,7 @@ int desktop() {
   if (updates::enabled(config))
     checkUpdates();
   gtk_main();
+  viewSession({});
   flushPreferences();
   return 0;
 }
