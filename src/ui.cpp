@@ -1,5 +1,5 @@
 #include "window_size.hpp"
-#include "updates.hpp"
+#include "linux_update.hpp"
 #include "protocol.hpp"
 #include "logins.hpp"
 #include "ui.hpp"
@@ -212,7 +212,7 @@ static void accountAction() {
 
 namespace {
 updates::State updateState;
-GtkWidget *settingsButton, *updateLabel, *checkButton, *releaseLink;
+GtkWidget *settingsButton, *updateLabel, *checkButton, *releaseLink, *installButton;
 
 void renderUpdates() {
   gtk_button_set_label(GTK_BUTTON(settingsButton),
@@ -220,12 +220,47 @@ void renderUpdates() {
   if (!updateLabel)
     return;
   gtk_label_set_text(GTK_LABEL(updateLabel), updateState.label().c_str());
-  gtk_widget_set_sensitive(checkButton, !updateState.checking);
+  gtk_widget_set_sensitive(checkButton, !updateState.busy());
+  gtk_widget_set_visible(installButton, updateState.result.newer);
+  gtk_widget_set_sensitive(installButton, !updateState.busy());
   gtk_widget_set_visible(releaseLink, updateState.result.newer);
 }
 
+void installUpdate() {
+  if (updateState.busy() || !updateState.result.newer)
+    return;
+  updateState.installing = true;
+  renderUpdates();
+  g_autoptr(GTask) task = g_task_new(nullptr, nullptr,
+      [](GObject *, GAsyncResult *res, gpointer) {
+        g_autoptr(GError) error = nullptr;
+        unique_ptr<updates::Stage> stage(static_cast<updates::Stage *>(
+            g_task_propagate_pointer(G_TASK(res), &error)));
+        try {
+          if (stage) stage->install();
+          updateState.finish(error ? error->message : "");
+        } catch (...) {
+          updateState.finish("Cannot replace app. Check permissions.");
+        }
+        renderUpdates();
+      }, nullptr);
+  g_task_set_task_data(task, new updates::Result(updateState.result),
+      [](gpointer p) { delete static_cast<updates::Result *>(p); });
+  g_task_run_in_thread(task, [](GTask *task, gpointer, gpointer data, GCancellable *) {
+    try {
+      auto stage = updates::prepare(*static_cast<updates::Result *>(data));
+      g_task_return_pointer(task, stage.release(),
+          [](gpointer p) { delete static_cast<updates::Stage *>(p); });
+    } catch (const fs::filesystem_error &) {
+      g_task_return_new_error(task, G_IO_ERROR, G_IO_ERROR_FAILED, "Check permissions and disk space.");
+    } catch (const exception &e) {
+      g_task_return_new_error(task, G_IO_ERROR, G_IO_ERROR_FAILED, "%s", e.what());
+    }
+  });
+}
+
 void checkUpdates() {
-  if (updateState.checking)
+  if (updateState.busy())
     return;
   // A dedicated session never carries CloudCLI authentication or cookies.
   g_autoptr(SoupSession) session = soup_session_new();
@@ -314,8 +349,11 @@ void addUpdates(GtkWidget *content) {
   releaseLink = gtk_link_button_new_with_label(updates::page, "View release");
   gtk_widget_set_no_show_all(releaseLink, true);
   pack(info, releaseLink);
+  installButton = button(info, "Update", installUpdate);
+  gtk_widget_set_no_show_all(installButton, true);
+  gtk_widget_set_tooltip_text(installButton, "Install the update for the next launch");
   action(content, "destroy",
-         [] { updateLabel = checkButton = releaseLink = nullptr; });
+         [] { updateLabel = checkButton = releaseLink = installButton = nullptr; });
   renderUpdates();
 }
 } // namespace

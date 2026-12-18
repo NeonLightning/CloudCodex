@@ -8,7 +8,7 @@
 
 namespace updates {
 // Keep this in sync with the release tag and Windows manifest.
-inline constexpr char version[] = "1.4.0";
+inline constexpr char version[] = "1.5.0";
 inline constexpr char api[] =
     "https://api.github.com/repos/NeonLightning/NeuralDeck/releases/latest";
 inline constexpr char page[] =
@@ -40,6 +40,8 @@ inline std::optional<Version> parse(std::string_view tag) {
 struct Result {
   std::string message = "Could not check for updates. Try again later.";
   bool newer = false;
+  std::string tag;
+  nlohmann::json assets;
 };
 
 inline Result evaluate(const nlohmann::json &release) {
@@ -51,15 +53,24 @@ inline Result evaluate(const nlohmann::json &release) {
   if (!latest || !current)
     return {};
   if (*latest > *current)
-    return {"Update available: " + tag, true};
+    return {"Update available: " + tag, true, tag, release.value("assets", nlohmann::json::array())};
   return {"Up to date", false};
 }
 
 struct State {
-  bool checking = false;
+  bool checking = false, installing = false, installed = false;
+  bool busy() const { return checking || installing || installed; }
+  void finish(const std::string &error) {
+    installing = false;
+    installed = error.empty();
+    result.newer = !installed;
+    result.message = installed ? "Installed " + result.tag + ". Restart NeuralDeck." : error;
+  }
   Result result{""};
   std::string label() const {
     std::string text = std::string("NeuralDeck ") + version;
+    if (installing)
+      return "Downloading and verifying " + result.tag + "...";
     if (checking)
       return text + "   /   Checking...";
     return result.message.empty() ? text : text + "   /   " + result.message;

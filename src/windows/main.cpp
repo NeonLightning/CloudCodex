@@ -3,6 +3,7 @@
 #include "../logins.hpp"
 #include "../shortcuts.hpp"
 #include "terminal.hpp"
+#include "update.hpp"
 #include <commctrl.h>
 enum Id {
   Hotkeys = 99,
@@ -42,6 +43,7 @@ enum Id {
   UpdateStartup,
   UpdateStatus,
   ReleasePage,
+  InstallUpdate,
   CodexTab,
   HermesTab,
   CopilotTab,
@@ -180,8 +182,10 @@ void layout(bool switching = false) {
       place(UpdateCheck, 294, H - 154, 200, 34);
       place(UpdateStartup, 506, H - 154, 280, 34);
       place(UpdateStatus, 294, H - 111, W - 326, 46);
-      if (updateState.result.newer)
+      if (updateState.result.newer) {
         place(ReleasePage, 294, H - 60, 165, 36);
+        place(InstallUpdate, 469, H - 60, 132, 36);
+      }
     }
     place(Apply, W - 192, H - 60, 160, 36);
     place(Close, 32, H - 60, 110, 36);
@@ -501,17 +505,48 @@ void renderUpdates() {
                                               : L"Check on startup: Off");
   put(UpdateCheck,
       updateState.checking ? L"Checking..." : L"Check for updates");
-  EnableWindow(ctl(UpdateCheck), !updateState.checking);
+  EnableWindow(ctl(UpdateCheck), !updateState.busy());
+  EnableWindow(ctl(InstallUpdate), !updateState.busy());
   if (mode == Mode::Picker) {
-    if (updateState.result.newer)
+    if (updateState.result.newer) {
       place(ReleasePage, 294, H - 60, 165, 36);
-    else
+      place(InstallUpdate, 469, H - 60, 132, 36);
+    } else {
       ShowWindow(ctl(ReleasePage), SW_HIDE);
+      ShowWindow(ctl(InstallUpdate), SW_HIDE);
+    }
   }
 }
 
+void installUpdate() {
+  if (updateState.busy() || !updateState.result.newer)
+    return;
+  updateState.installing = true;
+  renderUpdates();
+  thread([release = updateState.result] {
+    shared_ptr<updates::Stage> stage;
+    string error;
+    try {
+      stage = updates::prepare(release);
+    } catch (const fs::filesystem_error &) {
+      error = "Check permissions and disk space.";
+    } catch (const exception &e) {
+      error = e.what();
+    }
+    post([stage, error] {
+      try {
+        if (stage) stage->install();
+        updateState.finish(error);
+      } catch (...) {
+        updateState.finish("Cannot replace app. Close other copies and retry.");
+      }
+      renderUpdates();
+    });
+  }).detach();
+}
+
 void checkUpdates() {
-  if (updateState.checking)
+  if (updateState.busy())
     return;
   updateState.checking = true;
   renderUpdates();
@@ -924,6 +959,9 @@ void action(int id) {
   case UpdateCheck:
     checkUpdates();
     break;
+  case InstallUpdate:
+    installUpdate();
+    break;
   case ReleasePage:
     if (updateState.result.newer)
       ShellExecuteW(mainWin, L"open", wide(updates::page).c_str(), nullptr,
@@ -1139,6 +1177,7 @@ void initialize() {
   button(UpdateStartup, L"");
   add(UpdateStatus, L"STATIC", L"");
   button(ReleasePage, L"View release");
+  button(InstallUpdate, L"Update");
   renderUpdates();
   add(Preview, L"STATIC", L"", SS_OWNERDRAW);
   add(Description, L"STATIC", L"", SS_CENTER);
@@ -1179,7 +1218,7 @@ bool shortcut(MSG &m) {
         action(SaveProject);
       else if (mode == Mode::Picker &&
                (id == Login || id == Accounts || id == UpdateCheck ||
-                id == UpdateStartup || id == ReleasePage))
+                id == UpdateStartup || id == ReleasePage || id == InstallUpdate))
         action(id);
       else
         action(mode == Mode::SignIn ? Submit : Apply);
@@ -1403,6 +1442,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     wchar_t path[32768];
     GetModuleFileNameW(nullptr, path, 32768);
     root = fs::path(path).parent_path();
+    // The previous executable stays locked until its process exits.
+    DeleteFileW((root / L".neuraldeck-previous.exe").c_str());
     load();
     for (auto &f : fs::directory_iterator(root / L"themes/fonts"))
       if (f.path().extension() == L".ttf")

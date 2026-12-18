@@ -130,9 +130,11 @@ Keep your configuration and key private. Share the original release archive only
 
 Open **Settings → Check for updates** to compare the installed version with the latest stable GitHub release. Enable **Check for updates on startup** to run this check in the background when the client opens. It defaults to off. Checks contact GitHub directly without sending your CloudCLI credentials, project path or session data.
 
-When a newer version is available, the toolbar shows **Settings ↑**. Choose **View release** in Settings to open the download page. NeuralDeck leaves downloading and installation to you.
+When a newer version is available, the toolbar shows **Settings ↑**. Select **View release** to read the release notes or **Update** to install the matching package. Keep NeuralDeck open while it downloads and verifies the SHA-256 checksum from GitHub. Restart when you’re ready to use the new version.
 
-To update an archive installation, close NeuralDeck, extract the new version to a fresh folder, then copy your existing `config.json` into it on the same machine and user account.
+Updates require a writable installation folder. Archive installs keep your config and existing themes, adding any missing theme files. AppImage installs replace the image and keep your settings separately. If a package is unavailable or extraction fails, use **View release** for a manual upgrade.
+
+For a manual archive update, close NeuralDeck, extract the new version to a fresh folder, then copy your existing `config.json` into it on the same machine and user account.
 
 ## Build from source
 

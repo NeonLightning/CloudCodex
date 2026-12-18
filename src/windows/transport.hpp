@@ -158,7 +158,7 @@ struct Handle {
 struct Request {
   Handle session, connection, request;
   Request(string url, string token, string method, string payload = "",
-          bool socket = false) {
+          bool socket = false, bool releaseDownload = false) {
     auto address = wide(url);
     URL_COMPONENTS u{};
     u.dwStructSize = sizeof(u);
@@ -183,7 +183,9 @@ struct Request {
     request.set(WinHttpOpenRequest(connection.p, wide(method).c_str(),
                                    path.c_str(), nullptr, nullptr, nullptr,
                                    secure ? WINHTTP_FLAG_SECURE : 0));
-    DWORD disable = WINHTTP_DISABLE_REDIRECTS;
+    // Only public release downloads follow GitHub's CDN redirect.
+    bool redirects = releaseDownload && token.empty() && secure && host == L"github.com";
+    DWORD disable = redirects ? WINHTTP_DISABLE_COOKIES : WINHTTP_DISABLE_REDIRECTS;
     check(WinHttpSetOption(request.p, WINHTTP_OPTION_DISABLE_FEATURE, &disable,
                            sizeof disable),
           "Cannot disable redirects");
@@ -208,7 +210,7 @@ struct Request {
       throw runtime_error("CloudCLI HTTP " + to_string(code) +
                           (code == 401 ? " — press F6 to sign in" : ""));
   }
-  J read() {
+  string bytes(size_t limit) {
     string raw;
     char buf[16384];
     DWORD n;
@@ -216,9 +218,13 @@ struct Request {
       check(WinHttpReadData(request.p, buf, sizeof buf, &n),
             "Response interrupted");
       raw.append(buf, n);
-      if (raw.size() > 64 * 1024 * 1024)
+      if (raw.size() > limit)
         throw runtime_error("Response too large");
     } while (n);
+    return raw;
+  }
+  J read() {
+    auto raw = bytes(64 * 1024 * 1024);
     if (raw.empty())
       return J::object();
     auto j = J::parse(raw, nullptr, false);

@@ -54,6 +54,7 @@ pack_runtime() {
 }
 
 if [[ "$target" == compact || "$target" == all ]]; then
+    touch "$payload/compact"
     # Keep the terminal, toolkit, and selected dependencies in the executable.
     # ICU data and common desktop libraries come from the host.
     cp -L /usr/lib/{libvte-2.91.so.0,libgtk-3.so.0,libgdk-3.so.0,libsoup-3.0.so.0,libcloudproviders.so.0,libtinysparql-3.0.so.0} "$payload/"
@@ -72,6 +73,7 @@ if [[ "$target" == compact || "$target" == all ]]; then
 fi
 if [[ "$target" == compact ]]; then exit 0; fi
 
+rm -f "$payload/compact"
 ldd build/neuraldeck "$payload/gio/libgiognutls.so" | awk '$2=="=>" && $3 ~ /^\// {print $3}' | sort -u |
 while read -r file; do
     case "${file##*/}" in
