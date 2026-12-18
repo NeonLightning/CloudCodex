@@ -116,14 +116,9 @@ static gboolean drawTrim(GtkWidget *w, cairo_t *c, gpointer) {
   return false;
 }
 
-static gboolean drawWatermark(GtkWidget *w, cairo_t *c, gpointer) {
-  if (themeName != "Crash Override")
-    return false;
-  double width = gtk_widget_get_allocated_width(w);
-  cairo_save(c);
+static void paintSkull(cairo_t *c, double width) {
   cairo_translate(c, width * .36, width * .94);
   cairo_scale(c, width * .32, width * .32);
-  cairo_push_group(c);
   cairo_set_source_rgb(c, .024, .051, .031);
   cairo_set_line_cap(c, CAIRO_LINE_CAP_ROUND);
   cairo_set_line_width(c, .16);
@@ -166,7 +161,38 @@ static gboolean drawWatermark(GtkWidget *w, cairo_t *c, gpointer) {
     cairo_line_to(c, .22, 0);
   }
   cairo_stroke(c);
-  cairo_pop_group_to_source(c);
+}
+
+// Keep the watermark independent of the scrollable list's height and GTK's
+// partial damage regions. Never composite over rows outside the artwork.
+static gboolean drawWatermark(GtkWidget *w, cairo_t *c, gpointer) {
+  if (themeName != "Crash Override")
+    return false;
+  const int width = gtk_widget_get_allocated_width(w);
+  const int top = width / 2;
+  const int scale = gtk_widget_get_scale_factor(w);
+  double x1, y1, x2, y2;
+  cairo_clip_extents(c, &x1, &y1, &x2, &y2);
+  if (width <= 0 || y2 <= top || y1 >= top + width)
+    return false;
+  auto &layer = layers["crash-watermark"];
+  if (!layer.surface || layer.width != width || layer.scale != scale) {
+    if (layer.surface)
+      cairo_surface_destroy(layer.surface);
+    layer.width = layer.height = width;
+    layer.scale = scale;
+    layer.surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width * scale,
+                                                width * scale);
+    cairo_surface_set_device_scale(layer.surface, scale, scale);
+    auto painter = cairo_create(layer.surface);
+    cairo_translate(painter, 0, -top);
+    paintSkull(painter, width);
+    cairo_destroy(painter);
+  }
+  cairo_save(c);
+  cairo_rectangle(c, 0, top, width, width);
+  cairo_clip(c);
+  cairo_set_source_surface(c, layer.surface, 0, top);
   cairo_paint_with_alpha(c, .16);
   cairo_restore(c);
   return false;
