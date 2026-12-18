@@ -42,6 +42,8 @@ The Linux packages were tested on CachyOS. Both need a compatible glibc, GNU tar
 
 ## Everyday controls
 
+Drag an empty part of the toolbar to move the window. Double-click it to maximize or restore. The window controls match the active theme.
+
 Right-click a session to pin, rename, fork, archive, delete, or copy its ID. Use **Hide** to collapse the sidebar and the arrow tab to bring it back. **Settings** lets you override the theme font.
 
 Click **?** beside **CLOUDCODEX** for the full shortcut list.

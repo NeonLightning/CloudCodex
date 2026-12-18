@@ -69,6 +69,7 @@ void command(J row, string op) {
       (op + " session").c_str(), GTK_WINDOW(win), GTK_DIALOG_MODAL, "Cancel",
       GTK_RESPONSE_CANCEL, op.c_str(), GTK_RESPONSE_OK, nullptr);
   gtk_container_set_border_width(GTK_CONTAINER(d), 15);
+  decorate(d);
   auto area = gtk_dialog_get_content_area(GTK_DIALOG(d));
   auto entry = gtk_entry_new();
   if (op == "Rename") {

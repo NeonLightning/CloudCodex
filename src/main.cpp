@@ -7,6 +7,7 @@ bool login() {
       GTK_DIALOG_MODAL, "Cancel", GTK_RESPONSE_CANCEL, "Sign in",
       GTK_RESPONSE_OK, nullptr);
   gtk_container_set_border_width(GTK_CONTAINER(d), 20);
+  decorate(d);
   auto b = gtk_dialog_get_content_area(GTK_DIALOG(d));
   gtk_box_set_spacing(GTK_BOX(b), 8);
   auto brand = label("");

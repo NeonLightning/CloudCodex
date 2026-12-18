@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "acid.hpp"
 static map<string, cairo_surface_t *> images;
 static GtkCssProvider *provider;
 // The frame and the sidebar use the same source image at different sizes.
@@ -63,6 +64,105 @@ static gboolean draw(GtkWidget *w, cairo_t *c, gpointer data) {
   cairo_restore(c);
   return false;
 }
+static void paintMetal(cairo_t *c, acid::Frame &frame, int width, int height,
+                       bool bar) {
+  frame.render(width, height, bar);
+  auto surface = cairo_image_surface_create_for_data(
+      reinterpret_cast<unsigned char *>(frame.pixels.data()),
+      CAIRO_FORMAT_RGB24, width, height, width * 4);
+  cairo_set_source_surface(c, surface, 0, 0);
+  cairo_pattern_set_filter(cairo_get_source(c), CAIRO_FILTER_NEAREST);
+  cairo_paint(c);
+  cairo_surface_destroy(surface);
+}
+
+static gboolean drawBar(GtkWidget *w, cairo_t *c, gpointer) {
+  if (themeName == "Acid Burn") {
+    static acid::Frame bar;
+    cairo_save(c);
+    paintMetal(c, bar, gtk_widget_get_allocated_width(w),
+               gtk_widget_get_allocated_height(w), true);
+    cairo_restore(c);
+  }
+  return false;
+}
+static gboolean drawTrim(GtkWidget *w, cairo_t *c, gpointer) {
+  if (themeName != "Acid Burn" || !termWidget)
+    return false;
+  int x, y;
+  if (!gtk_widget_translate_coordinates(termWidget, w, 0, 0, &x, &y))
+    return false;
+  int width = gtk_widget_get_allocated_width(w);
+  int height = gtk_widget_get_allocated_height(w);
+  int right = x + gtk_widget_get_allocated_width(termWidget);
+  int bottom = y + gtk_widget_get_allocated_height(termWidget);
+  cairo_save(c);
+  cairo_rectangle(c, 0, 0, width, height);
+  cairo_rectangle(c, x, y, right - x, bottom - y);
+  cairo_set_fill_rule(c, CAIRO_FILL_RULE_EVEN_ODD);
+  cairo_clip(c);
+  cairo_set_fill_rule(c, CAIRO_FILL_RULE_WINDING);
+  static acid::Frame frame;
+  paintMetal(c,frame,width,height,false);
+  cairo_restore(c);
+  return false;
+}
+
+static gboolean drawWatermark(GtkWidget *w, cairo_t *c, gpointer) {
+  if (themeName != "Crash Override")
+    return false;
+  double width = gtk_widget_get_allocated_width(w);
+  cairo_save(c);
+  cairo_translate(c, width * .36, width * .94);
+  cairo_scale(c, width * .32, width * .32);
+  cairo_push_group(c);
+  cairo_set_source_rgb(c, .024, .051, .031);
+  cairo_set_line_cap(c, CAIRO_LINE_CAP_ROUND);
+  cairo_set_line_width(c, .16);
+  cairo_arc(c, 0, -.18, .71, G_PI, 2 * G_PI);
+  for (int sign : {1, -1}) {
+    if (sign < 0)
+      cairo_move_to(c, -.71, -.18);
+    cairo_line_to(c, sign * .71, .22);
+    cairo_line_to(c, sign * .47, .40);
+    cairo_line_to(c, sign * .47, .58);
+  }
+  cairo_move_to(c, -.62, -.51);
+  cairo_line_to(c, .70, -.06);
+  for (double x : {-.09, .09}) {
+    cairo_move_to(c, x, .35);
+    cairo_line_to(c, x, .44);
+  }
+  for (double x : {-.33, -.11, .11, .33}) {
+    cairo_move_to(c, x, .71);
+    cairo_line_to(c, x, .97);
+  }
+  cairo_stroke(c);
+  cairo_arc(c, -.32, -.03, .20, 0, 2 * G_PI);
+  cairo_fill(c);
+  cairo_arc(c, .25, -.16, .27, 0, 2 * G_PI);
+  cairo_fill(c);
+  cairo_set_line_width(c, .12);
+  cairo_move_to(c, .18, -1.30);
+  cairo_line_to(c, 1.87, .07);
+  cairo_line_to(c, .45, 1.37);
+  cairo_stroke(c);
+  cairo_translate(c, 1.14, .07);
+  cairo_set_line_width(c, .045);
+  cairo_arc(c, 0, 0, .30, 0, 2 * G_PI);
+  cairo_move_to(c, -.22, -.22);
+  cairo_line_to(c, .22, .22);
+  for (int i = 0; i < 12; ++i) {
+    cairo_rotate(c, G_PI / 6);
+    cairo_move_to(c, .14, 0);
+    cairo_line_to(c, .22, 0);
+  }
+  cairo_stroke(c);
+  cairo_pop_group_to_source(c);
+  cairo_paint_with_alpha(c, .16);
+  cairo_restore(c);
+  return false;
+}
 void loadThemes() {
   provider = gtk_css_provider_new();
   gtk_style_context_add_provider_for_screen(
@@ -85,9 +185,12 @@ void loadThemes() {
     ix++;
   }
   gtk_combo_box_set_active(GTK_COMBO_BOX(combo), sel);
+  g_signal_connect(toolbar,"draw",G_CALLBACK(drawBar),nullptr);
   g_signal_connect(motif, "draw", G_CALLBACK(draw), (gpointer) "bar");
   g_signal_connect(sidebar, "draw", G_CALLBACK(draw), (gpointer) "sidebar");
   g_signal_connect(frameBox, "draw", G_CALLBACK(draw), (gpointer) "sidebar");
+  g_signal_connect_after(frameBox, "draw", G_CALLBACK(drawTrim), nullptr);
+  g_signal_connect_after(listing, "draw", G_CALLBACK(drawWatermark), nullptr);
   action(combo, "changed", [] {
     applyTheme();
     config["theme"] = lower(themeName);
@@ -121,6 +224,7 @@ void applyTheme() {
       }
     }
     string cssData = str(theme, "css");
+    if (themeName == "Acid Burn") cssData += "#bar.titlebar {background: transparent;}";
     string face = str(theme, "ui_font", "monospace");
     cssData += "#sidebar row label, #bar button label, #sidebar entry, "
                "#sidebar button label, #status {font-family: '" +
@@ -135,6 +239,7 @@ void applyTheme() {
                "{min-width:22px;min-height:22px;padding:0;border-radius:12px;} "
                "button#shortcut-help label "
                "{font-family:Sans;font-weight:bold;font-size:14px;}";
+    cssData += windowStyle(themeName);
     gtk_css_provider_load_from_data(provider, cssData.c_str(), -1, nullptr);
     gtk_label_set_text(GTK_LABEL(brand),
                        themeName == "Terminal 80"      ? "> CLOUDCODEX_"

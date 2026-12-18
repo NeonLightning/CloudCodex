@@ -31,7 +31,8 @@ enum Id {
   ResetFont,
   Draft,
   Preview,
-  Description
+  Description,
+  MinWindow, MaxWindow, CloseWindowId
 };
 enum class Mode { Shell, SignIn, Picker, Commands, Compose, Rename };
 Mode mode = Mode::Shell;
@@ -47,6 +48,7 @@ bool authenticated = false, busy = false;
 HBRUSH brush;
 unique_ptr<Gdiplus::Bitmap> preview, bar, side;
 int W, H;
+#include "chrome.hpp"
 HWND ctl(int id) { return widgets.at(id); }
 wstring text(int id) {
   auto w = ctl(id);
@@ -97,6 +99,9 @@ void layout(bool switching = false) {
   if (switching)
     for (auto [id, w] : widgets)
       ShowWindow(w, SW_HIDE);
+  place(MinWindow, W - 110, 10, 30, 28);
+  place(MaxWindow, W - 76, 10, 30, 28);
+  place(CloseWindowId, W - 42, 10, 30, 28);
   if (mode == Mode::SignIn) {
     int x = W / 2 - 215, y = max(12, H / 2 - 225);
     place(Title, x, y, 430, 38);
@@ -111,9 +116,9 @@ void layout(bool switching = false) {
   } else if (mode == Mode::Picker || mode == Mode::Commands) {
     bool pick = mode == Mode::Picker;
     int x = 32, y = 60;
-    place(PanelTitle, x, 20, W - (pick ? 220 : 64), 30);
+    place(PanelTitle, x, 20, W - (pick ? 350 : 190), 30);
     if (pick)
-      place(Login, W - 172, 12, 140, 36);
+      place(Login, W - 272, 12, 140, 36);
     if (!pick)
       place(Query, x, y, W - 64, 34);
     place(List, x, pick ? y : y + 46, pick ? 240 : W - 64,
@@ -136,7 +141,7 @@ void layout(bool switching = false) {
     int x = show ? 285 : 22;
     place(Hotkeys, 10, 11, 26, 26);
     place(Brand, 39, 10, 148, 30);
-    int right = W - 10;
+    int right = W - 124;
     for (auto [id, size] : vector<pair<int, int>>{{Settings, 100},
                                                   {Help, 165},
                                                   {Bash, 72},
@@ -152,7 +157,9 @@ void layout(bool switching = false) {
       place(Sessions, 10, 140, 265, H - 168);
     } else
       place(Reveal, 0, H / 2 - 26, 21, 52);
-    place(999, x, 48, W - x, H - 75);
+    int dx = themeName == L"Acid Burn" ? acid::side : 0;
+    int dy = dx ? acid::cap : 0;
+    place(999, x + dx, 48 + dy, W - x - 2 * dx, H - 75 - 2 * dy);
     place(Footer, x, H - 26, W - x, 26);
   }
   RedrawWindow(mainWin, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
@@ -481,6 +488,15 @@ void help() {
 }
 void action(int id) {
   switch (id) {
+  case MinWindow:
+    ShowWindow(mainWin, SW_MINIMIZE);
+    break;
+  case MaxWindow:
+    ShowWindow(mainWin, IsZoomed(mainWin) ? SW_RESTORE : SW_MAXIMIZE);
+    break;
+  case CloseWindowId:
+    PostMessageW(mainWin, WM_CLOSE, 0, 0);
+    break;
   case New:
     openShell();
     break;
@@ -616,6 +632,9 @@ void action(int id) {
 void initialize() {
   add(Brand, L"STATIC", L"  CLOUDCODEX", SS_CENTERIMAGE);
   button(Hotkeys, L"?");
+  button(MinWindow, L"Minimize");
+  button(MaxWindow, L"Maximize or restore");
+  button(CloseWindowId, L"Close");
   button(New, L"New Codex");
   button(Bash, L"Bash");
   button(Help, L"Commands && Skills");
@@ -727,6 +746,19 @@ bool shortcut(MSG &m) {
 LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
   try {
     switch (m) {
+    case WM_NCCALCSIZE:
+      if (k) {
+        auto &rect = reinterpret_cast<NCCALCSIZE_PARAMS *>(l)->rgrc[0];
+        if (IsZoomed(w)) {
+          MONITORINFO mon{sizeof(MONITORINFO)};
+          if (GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mon))
+            rect = mon.rcWork;
+        }
+        return 0;
+      }
+      break;
+    case WM_NCHITTEST:
+      return hitTest(w, l);
     case WM_GETMINMAXINFO:
       ((MINMAXINFO *)l)->ptMinTrackSize = {830, 550};
       return 0;
@@ -778,7 +810,13 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
       if (mode == Mode::Shell) {
         if (config.value("show_sessions", true))
           imageDraw(dc, side.get(), {0, 48, 285, H});
-        imageDraw(dc, bar.get(), {190, 2, W - 485, 44});
+        int x = config.value("show_sessions", true) ? 285 : 22;
+        if (themeName == L"Acid Burn")
+          acidTrim(dc, x, W - x, H - 75);
+        int width = min(460, W - 792);
+        int left = 190 + (W - 792 - width) / 2;
+        if (width > 0)
+          imageDraw(dc, bar.get(), {left, 4, left + width, 40});
         fill(dc, {0, 46, W, 48}, accent);
       }
       EndPaint(w, &ps);
@@ -788,6 +826,10 @@ LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM k, LPARAM l) {
       auto &it = *(DRAWITEMSTRUCT *)l;
       auto r = it.rcItem;
       auto dc = it.hDC;
+      if (it.CtlID >= MinWindow && it.CtlID <= CloseWindowId) {
+        windowSymbol(it);
+        return TRUE;
+      }
       if (it.CtlID == Preview) {
         fill(dc, r, panel);
         if (preview) {
@@ -861,6 +903,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     wc.lpszClassName = L"CloudCodexTerminal";
     RegisterClassW(&wc);
     wc.lpszClassName = L"CloudCodex";
+    wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = windowProc;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
@@ -869,6 +912,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
                             CW_USEDEFAULT, CW_USEDEFAULT, 1160, 720, nullptr,
                             nullptr, instance, nullptr);
     check(mainWin, "Window creation failed");
+    SetWindowPos(mainWin, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE |
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     initialize();
     if (field(config, "auth_token").empty() || wstring(args) == L"--login")
       login();

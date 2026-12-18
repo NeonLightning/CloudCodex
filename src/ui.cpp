@@ -13,6 +13,7 @@ static GtkWidget *dialog(const char *title, int width, int height) {
   auto d = gtk_dialog_new_with_buttons(title, GTK_WINDOW(win), GTK_DIALOG_MODAL,
                                        "Close", GTK_RESPONSE_CLOSE, nullptr);
   gtk_window_set_default_size(GTK_WINDOW(d), width, height);
+  decorate(d);
   gtk_container_set_border_width(GTK_CONTAINER(d), 12);
   gtk_box_set_spacing(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(d))), 10);
   return d;
@@ -104,6 +105,7 @@ static void accountAction() {
       GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE,
       "Disconnect this client and clear the saved login?");
   gtk_window_set_title(GTK_WINDOW(confirm), "Sign out");
+  decorate(confirm);
   gtk_dialog_add_buttons(GTK_DIALOG(confirm), "Cancel", GTK_RESPONSE_CANCEL,
                          "Sign out", GTK_RESPONSE_ACCEPT, nullptr);
   gtk_dialog_set_default_response(GTK_DIALOG(confirm), GTK_RESPONSE_CANCEL);
@@ -285,6 +287,7 @@ static void draft() {
       "Local draft", GTK_WINDOW(win), GTK_DIALOG_MODAL, "Cancel",
       GTK_RESPONSE_CANCEL, "Paste into terminal", GTK_RESPONSE_OK, nullptr);
   gtk_container_set_border_width(GTK_CONTAINER(d), 14);
+  decorate(d);
   auto b = gtk_dialog_get_content_area(GTK_DIALOG(d));
   gtk_box_set_spacing(GTK_BOX(b), 10);
   pack(b, label("Type locally. Press Enter to paste, then Enter in the shell "
@@ -345,7 +348,6 @@ int desktop() {
   gtk_container_add(GTK_CONTAINER(win), root);
   toolbar = box();
   css(toolbar, "bar");
-  pack(root, toolbar);
   auto keys = button(toolbar, "?", showShortcuts);
   css(keys, "shortcut-help");
   gtk_widget_set_valign(keys, GTK_ALIGN_CENTER);
@@ -360,6 +362,8 @@ int desktop() {
   button(toolbar, "Bash", [] { openTerminal(project(), "", "bash"); });
   button(toolbar, "Commands & Skills", help);
   button(toolbar, "Settings", [] { settings(false); });
+  gtk_widget_set_size_request(motif, 68, -1);
+  decorate(win, toolbar);
   combo = gtk_combo_box_text_new();
   g_object_ref_sink(combo);
   auto panes = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
