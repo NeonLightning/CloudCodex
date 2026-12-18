@@ -199,6 +199,7 @@ static void settings(bool picker, bool focusAccount = false) {
   int index = 0;
   for (auto &[name, t] : presets) {
     auto w = gtk_button_new(), line = box();
+    styleClass(w, "theme-choice");
     gtk_container_add(GTK_CONTAINER(w), line);
     pack(choices, w);
     if (name == themeName)

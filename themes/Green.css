@@ -72,6 +72,19 @@ button:focus {
   border-color: #38e3a7;
 }
 
+button.theme-choice {
+  border-color: alpha(#38e3a7, 0.42);
+}
+
+button.theme-choice:focus {
+  outline: none;
+  background: #09221c;
+  color: #38e3a7;
+  border-color: #38e3a7;
+  box-shadow: inset 0 0 0 2px #38e3a7, inset 5px 0 0 #38e3a7;
+  transition: none;
+}
+
 #sidebar row {
   border-bottom: 1px solid #38e3a7;
   border-left: 3px solid transparent;

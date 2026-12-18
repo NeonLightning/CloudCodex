@@ -1,9 +1,9 @@
 {
   "background": "#0b1010",
-  "foreground": "#d7e6dd",
+  "foreground": "#3dec92",
   "panel": "#09221c",
   "accent": "#38e3a7",
-  "font": "Inconsolata 13",
+  "font": "Inconsolata Bold 13",
   "ui_font": "Inconsolata",
   "ui_size": 16
 }
