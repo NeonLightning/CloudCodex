@@ -152,10 +152,11 @@ void layout(bool switching = false) {
       right -= 6;
     }
     if (show) {
-      place(Refresh, 10, 58, 163, 32);
-      place(Hide, 181, 58, 94, 32);
-      place(Search, 10, 100, 265, 30);
-      place(Sessions, 10, 140, 265, H - 168);
+      int pad = themeName == L"Acid Burn" ? acid::railWidth : 10;
+      place(Refresh, pad, 58, 183 - 2 * pad, 32);
+      place(Hide, 191 - pad, 58, 94, 32);
+      place(Search, pad, 100, 285 - 2 * pad, 30);
+      place(Sessions, pad, 140, 285 - 2 * pad, H - 168);
     } else
       place(Reveal, 0, H / 2 - 26, 21, 52);
     int dx = themeName == L"Acid Burn" ? acid::side : 0;

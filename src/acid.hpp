@@ -44,43 +44,58 @@ inline unsigned metal(double x, double y, double d) {
   return stops[0].rgb;
 }
 
+enum class Part { Terminal, Toolbar, Sidebar };
+constexpr int railWidth = 12;
 struct Frame {
+  const Part part;
+  explicit Frame(Part part = Part::Terminal) : part(part) {}
   int width = 0, height = 0;
   std::vector<uint32_t> pixels;
-  void render(int w, int h, bool toolbar = false) {
+  void render(int w, int h) {
     if (w <= 0 || h <= 0 || (w == width && h == height))
       return;
     width = w;
     height = h;
     pixels.resize(size_t(w) * h);
+    bool toolbar = part == Part::Toolbar, rail = part == Part::Sidebar;
+    int inset = rail ? 5 : cap;
+    double cycles =
+        std::max(1., std::round((h - 2 * inset) / (rail ? 8. : 11.)));
     for (int y = 0; y < h; ++y) {
       int v = std::min(y, h - 1 - y);
       // Fit full teeth between the corners, with small horizontal barbs.
-      double cycles = std::max(1., std::round((h - 2 * cap) / 11.));
+
       double phase =
           std::abs(std::remainder(
-              (v - cap + .5) * cycles / std::max(1, h - 2 * cap), 1.)) *
+              (v - inset + .5) * cycles / std::max(1, h - 2 * inset), 1.)) *
           2;
       double tooth = phase * 16;
       for (int x = 0; x < w; ++x) {
         int u = std::min(x, w - 1 - x);
-        if (!toolbar && v >= cap && u >= side) {
+        if (part == Part::Terminal && v >= cap && u >= side) {
           x = w - side - 1;
           continue;
         }
         double d = threshold(x, y);
-        unsigned rgb = metal(
-            double(x) / w, toolbar && h <= 80 ? .14 * y / h : double(y) / h, d);
+        unsigned rgb =
+            metal(double(x) / w, toolbar ? .14 * y / h : double(y) / h, d);
         double rim = u - std::max(0, cap - v) * .85;
         unsigned blue = mix(
             0x101f57, 0x264caf,
             std::floor((.5 + .4 * std::sin(y * .041 + x * .011)) * 3 + d) / 3);
         if (toolbar) {
-          if (h > 80 ? u < 3 + 4 * (d - .5)
-                     : u < w * .13 + (h - y) * 2 + 45 * (d - .5))
+          if (u < w * .13 + (h - y) * 2 + 45 * (d - .5))
             rgb = blue;
           if (v == 6 && u < w * .33 && x % 9 < 2)
             rgb = 0x252139;
+        } else if (rail) {
+          if (u < 4 - phase * 3 + 2 * (d - .5))
+            rgb = blue;
+          if (v >= inset && u < railWidth &&
+              railWidth - u <= phase * 7 + 2 * (d - .5))
+            rgb = 0x090709;
+          if (v == 2 && u >= railWidth && x % 5 != 0)
+            rgb = 0x090709;
         } else {
           // Dither across the sloped boundaries, including the subpixel tips.
           if (rim < 11 - tooth * .55 + 6 * (d - .5))
@@ -88,7 +103,7 @@ struct Frame {
           if (v >= cap && side - u <= tooth + 8 * (d - .5))
             rgb = 0x090709;
         }
-        if (!toolbar && v < cap && u >= side - 8) {
+        if (part == Part::Terminal && v < cap && u >= side - 8) {
           int dot = (u - side + 8) % 12;
           if (v == cap - 9 || (v == cap - 8 && dot % 3 == 0) || v == cap - 3 ||
               (v == cap - 4 && dot % 3 != 0) ||

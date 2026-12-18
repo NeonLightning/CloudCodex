@@ -1,0 +1,167 @@
+window,
+dialog,
+notebook,
+notebook header,
+notebook stack,
+menu,
+menuitem,
+list,
+list row,
+viewport {
+  background: #060918;
+  color: #e1eeff;
+  font-family: "sans-serif", monospace;
+}
+
+#sidebar,
+#sidebar list,
+#sidebar row,
+#bar,
+#status {
+  background: #0e1631;
+}
+
+#bar {
+  border-bottom: 2px solid #eb3777;
+  padding: 7px 12px;
+}
+
+#status {
+  color: #f5c72a;
+  border-top: 1px solid #525ead;
+  padding: 5px 10px;
+}
+
+label {
+  color: inherit;
+}
+
+.app-title {
+  color: #5becee;
+  font-size: 18px;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+button,
+entry,
+combobox button {
+  color: #5becee;
+  background: #060918;
+  border: 1px solid #525ead;
+  border-radius: 0px;
+  box-shadow: none;
+  text-shadow: none;
+  padding: 4px 10px;
+}
+
+entry {
+  color: #e1eeff;
+  caret-color: #5becee;
+}
+
+entry image,
+entry placeholder,
+.dim-label {
+  color: #f5c72a;
+  opacity: 1;
+}
+
+entry:focus,
+button:focus {
+  border-color: #5becee;
+}
+
+#sidebar row {
+  border-bottom: 1px solid #525ead;
+  border-left: 3px solid transparent;
+}
+
+#sidebar row:hover,
+list row:hover {
+  background: #060918;
+  border-left-color: #eb3777;
+  color: #5becee;
+}
+
+#sidebar row:selected,
+list row:selected,
+button:hover,
+menuitem:hover,
+#new {
+  background: #5becee;
+  color: #060918;
+  border-color: #5becee;
+}
+
+#sidebar row:selected label,
+list row:selected label {
+  color: #060918;
+}
+
+menuitem:hover .dim-label {
+  color: #060918;
+}
+
+paned separator {
+  background: #525ead;
+  min-width: 2px;
+}
+
+scrollbar slider {
+  background: #525ead;
+}
+
+#bar {
+  border-bottom: 4px solid #ff3b9d;
+}
+
+.app-title {
+  text-shadow: -2px 0 #e43665, 2px 0 #2165c6;
+}
+
+#sidebar row {
+  border-bottom: 2px solid #364474;
+}
+
+#status {
+  background: #c23663;
+  color: white;
+}
+
+#sessions-scroll,
+#sessions-scroll undershoot,
+#sessions-scroll overshoot,
+#sessions-scroll junction,
+#sessions-scroll scrollbar,
+#sessions-scroll scrollbar * {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  transition: none;
+  padding: 0;
+  margin: 0;
+}
+
+#sessions-scroll scrollbar {
+  min-width: 10px;
+  opacity: 0;
+}
+
+#sessions-scroll scrollbar:hover,
+#sessions-scroll scrollbar.moving,
+#sessions-scroll scrollbar:active {
+  opacity: 1;
+}
+
+#sessions-scroll scrollbar slider {
+  background: #525ead;
+  min-width: 8px;
+  min-height: 32px;
+  border-radius: 0;
+}
+
+#sessions-scroll scrollbar slider:hover,
+#sessions-scroll scrollbar slider:active {
+  background: #f5c72a;
+}

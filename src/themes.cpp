@@ -73,9 +73,8 @@ static gboolean draw(GtkWidget *w, cairo_t *c, gpointer data) {
   cairo_restore(c);
   return false;
 }
-static void paintMetal(cairo_t *c, acid::Frame &frame, int width, int height,
-                       bool bar) {
-  frame.render(width, height, bar);
+static void paintMetal(cairo_t *c, acid::Frame &frame, int width, int height) {
+  frame.render(width, height);
   auto surface = cairo_image_surface_create_for_data(
       reinterpret_cast<unsigned char *>(frame.pixels.data()),
       CAIRO_FORMAT_RGB24, width, height, width * 4);
@@ -87,10 +86,10 @@ static void paintMetal(cairo_t *c, acid::Frame &frame, int width, int height,
 
 static gboolean drawBar(GtkWidget *w, cairo_t *c, gpointer) {
   if (themeName == "Acid Burn") {
-    static acid::Frame bar, rail;
+    static acid::Frame bar(acid::Part::Toolbar), rail(acid::Part::Sidebar);
     cairo_save(c);
     paintMetal(c, w == toolbar ? bar : rail, gtk_widget_get_allocated_width(w),
-               gtk_widget_get_allocated_height(w), true);
+               gtk_widget_get_allocated_height(w));
     cairo_restore(c);
   }
   return false;
@@ -112,7 +111,7 @@ static gboolean drawTrim(GtkWidget *w, cairo_t *c, gpointer) {
   cairo_clip(c);
   cairo_set_fill_rule(c, CAIRO_FILL_RULE_WINDING);
   static acid::Frame frame;
-  paintMetal(c, frame, width, height, false);
+  paintMetal(c, frame, width, height);
   cairo_restore(c);
   return false;
 }
@@ -181,8 +180,18 @@ void loadThemes() {
     if (f.path().extension() != ".json")
       continue;
     auto t = J::parse(ifstream(f.path()), nullptr, false);
-    if (t.is_object())
-      presets[f.path().stem().string()] = t;
+    if (!t.is_object())
+      continue;
+    // Legacy themes keep their CSS inside the JSON file.
+    if (!t.contains("css")) {
+      auto path = f.path();
+      ifstream sheet(path.replace_extension(".css"));
+      if (sheet)
+        t["css"] = string(istreambuf_iterator<char>(sheet), {});
+    } else if (f.path().stem() == "Acid Burn" && t["css"].is_string()) {
+      t["css"] = str(t, "css") + "#bar.titlebar {background: transparent;}";
+    }
+    presets[f.path().stem().string()] = std::move(t);
   }
   if (presets.empty())
     throw runtime_error("Missing theme presets");
@@ -195,7 +204,7 @@ void loadThemes() {
   }
   gtk_combo_box_set_active(GTK_COMBO_BOX(combo), sel);
   g_signal_connect(sidebar, "draw", G_CALLBACK(drawBar), nullptr);
-  g_signal_connect(toolbar,"draw",G_CALLBACK(drawBar),nullptr);
+  g_signal_connect(toolbar, "draw", G_CALLBACK(drawBar), nullptr);
   g_signal_connect(motif, "draw", G_CALLBACK(draw), (gpointer) "bar");
   g_signal_connect(sidebar, "draw", G_CALLBACK(draw), (gpointer) "sidebar");
   g_signal_connect(frameBox, "draw", G_CALLBACK(draw), (gpointer) "sidebar");
@@ -244,8 +253,6 @@ void applyTheme() {
       }
     }
     string cssData = str(theme, "css");
-    if (themeName == "Acid Burn")
-      cssData += "#bar.titlebar {background: transparent;}";
     string face = str(theme, "ui_font", "monospace");
     cssData += "#sidebar row label, #bar button label, #sidebar entry, "
                "#sidebar button label, #status {font-family: '" +

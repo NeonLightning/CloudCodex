@@ -7,14 +7,14 @@ static void acidTrim(HDC dc, int x, int width, int height) {
   if (width <= 0 || height <= 0)
     return;
   Graphics g(dc);
-  static acid::Frame bar;
-  bar.render(W, 48, true);
+  static acid::Frame bar(acid::Part::Toolbar);
+  bar.render(W, 48);
   Bitmap top(W, 48, W * 4, PixelFormat32bppRGB,
              reinterpret_cast<BYTE *>(bar.pixels.data()));
   g.DrawImage(&top, 0, 0, W, 48);
   if (x == 285) {
-    static acid::Frame rail;
-    rail.render(x, height, true);
+    static acid::Frame rail(acid::Part::Sidebar);
+    rail.render(x, height);
     Bitmap panel(x, height, x * 4, PixelFormat32bppRGB,
                  reinterpret_cast<BYTE *>(rail.pixels.data()));
     g.DrawImage(&panel, 0, 48, x, height);

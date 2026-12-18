@@ -1,0 +1,150 @@
+window,
+dialog,
+notebook,
+notebook header,
+notebook stack,
+menu,
+menuitem,
+list,
+list row,
+viewport {
+  background: #0b1010;
+  color: #d7e6dd;
+  font-family: "sans-serif", monospace;
+}
+
+#sidebar,
+#sidebar list,
+#sidebar row,
+#bar,
+#status {
+  background: #09221c;
+}
+
+#bar {
+  border-bottom: 2px solid #38e3a7;
+  padding: 7px 12px;
+}
+
+#status {
+  color: #d7e6dd;
+  border-top: 1px solid #38e3a7;
+  padding: 5px 10px;
+}
+
+label {
+  color: inherit;
+}
+
+.app-title {
+  color: #38e3a7;
+  font-size: 18px;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+button,
+entry,
+combobox button {
+  color: #38e3a7;
+  background: #0b1010;
+  border: 1px solid #38e3a7;
+  border-radius: 4px;
+  box-shadow: none;
+  text-shadow: none;
+  padding: 4px 10px;
+}
+
+entry {
+  color: #d7e6dd;
+  caret-color: #38e3a7;
+}
+
+entry image,
+entry placeholder,
+.dim-label {
+  color: #d7e6dd;
+  opacity: 1;
+}
+
+entry:focus,
+button:focus {
+  border-color: #38e3a7;
+}
+
+#sidebar row {
+  border-bottom: 1px solid #38e3a7;
+  border-left: 3px solid transparent;
+}
+
+#sidebar row:hover,
+list row:hover {
+  background: #0b1010;
+  border-left-color: #38e3a7;
+  color: #38e3a7;
+}
+
+#sidebar row:selected,
+list row:selected,
+button:hover,
+menuitem:hover,
+#new {
+  background: #38e3a7;
+  color: #0b1010;
+  border-color: #38e3a7;
+}
+
+#sidebar row:selected label,
+list row:selected label {
+  color: #0b1010;
+}
+
+menuitem:hover .dim-label {
+  color: #0b1010;
+}
+
+paned separator {
+  background: #38e3a7;
+  min-width: 2px;
+}
+
+scrollbar slider {
+  background: #38e3a7;
+}
+
+#sessions-scroll,
+#sessions-scroll undershoot,
+#sessions-scroll overshoot,
+#sessions-scroll junction,
+#sessions-scroll scrollbar,
+#sessions-scroll scrollbar * {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  transition: none;
+  padding: 0;
+  margin: 0;
+}
+
+#sessions-scroll scrollbar {
+  min-width: 10px;
+  opacity: 0;
+}
+
+#sessions-scroll scrollbar:hover,
+#sessions-scroll scrollbar.moving,
+#sessions-scroll scrollbar:active {
+  opacity: 1;
+}
+
+#sessions-scroll scrollbar slider {
+  background: #38e3a7;
+  min-width: 8px;
+  min-height: 32px;
+  border-radius: 0;
+}
+
+#sessions-scroll scrollbar slider:hover,
+#sessions-scroll scrollbar slider:active {
+  background: #d7e6dd;
+}

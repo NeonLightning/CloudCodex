@@ -2,7 +2,7 @@
 
 Press **F4** in CloudCodex to switch themes. Open **Settings** to change the font. Select any preview below to see it at full size.
 
-[Terminal colors](#terminal-colors) · [Hackers](#hackers) · [City and retro](#city-and-retro)
+[Terminal colors](#terminal-colors) · [Hackers](#hackers) · [City and retro](#city-and-retro) · [Editing themes](#editing-themes)
 
 ## Terminal colors
 
@@ -120,3 +120,16 @@ Press **F4** in CloudCodex to switch themes. Open **Settings** to change the fon
 </table>
 
 [Back to CloudCodex](README.md)
+
+## Editing themes
+
+Each theme uses matching filenames in `themes/`. Restart CloudCodex after editing the files.
+
+| File | What to edit |
+| --- | --- |
+| [Acid Burn.json](themes/Acid%20Burn.json) | Terminal colors, palette, cursor, and fonts on Linux and Windows |
+| [Acid Burn.css](themes/Acid%20Burn.css) | GTK styles on Linux, including buttons, session rows, and spacing |
+| `Acid Burn.screen.png` | Terminal background |
+| `Acid Burn.png` | Static preview in the theme chooser and this gallery |
+
+Keep the same base name when copying a theme. Older JSON files with an embedded `css` field still work. That field takes priority over a separate stylesheet. Windows uses native controls. Some effects, including Acid Burn’s serrated frame, are drawn in code.
