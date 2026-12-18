@@ -8,7 +8,7 @@
 
 namespace updates {
 // Keep this in sync with the release tag and Windows manifest.
-inline constexpr char version[] = "1.0.1";
+inline constexpr char version[] = "1.0.2";
 inline constexpr char api[] =
     "https://api.github.com/repos/NeonLightning/CloudCodex/releases/latest";
 inline constexpr char page[] =

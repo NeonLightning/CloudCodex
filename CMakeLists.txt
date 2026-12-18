@@ -9,3 +9,8 @@ target_link_libraries(cloudcodex PRIVATE PkgConfig::GTK nlohmann_json::nlohmann_
 target_precompile_headers(cloudcodex PRIVATE src/client.hpp)
 add_executable(bootstrap src/bootstrap.cpp)
 target_link_options(bootstrap PRIVATE -static-libstdc++ -static-libgcc)
+
+option(CLOUDCODEX_APPIMAGE "Use the per-user configuration directory for AppImage" OFF)
+if(CLOUDCODEX_APPIMAGE)
+  target_compile_definitions(cloudcodex PRIVATE CLOUDCODEX_APPIMAGE)
+endif()

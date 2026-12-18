@@ -8,17 +8,31 @@ CloudCodex is a desktop terminal for CloudCLI. Browse saved sessions, open Codex
 
 ## Download
 
-Choose one package from the [latest release](https://github.com/NeonLightning/CloudCodex/releases/latest). All three include [20 themes](THEMES.md), preview images, and fonts.
+Choose one package from the [latest release](https://github.com/NeonLightning/CloudCodex/releases/latest). The packages include [20 themes](THEMES.md), preview images, and fonts.
 
 | Platform | Package | When to choose it |
 | --- | --- | --- |
+| Linux x86-64 | [CloudCodex-x86_64.AppImage](https://github.com/NeonLightning/CloudCodex/releases/latest/download/CloudCodex-x86_64.AppImage) | Single executable for current Linux desktops. See [AppImage instructions](#linux-appimage). |
 | Linux x86-64 | `CloudCodex-linux-x86_64-compact.tar.xz` | Smaller download with GTK 3 and VTE included. Requires compatible system libraries, including ICU 78, GLib, Pango, Cairo and GnuTLS. |
 | Linux x86-64 | `CloudCodex-linux-x86_64.tar.gz` | Bundles more libraries. Try this if the compact build reports a missing library. |
 | Windows x64 | `CloudCodex-windows-x64.7z` | Native Windows client using Win32 and libvterm. |
 
-The Linux packages were tested on CachyOS. Both need a compatible glibc, GNU tar at `/usr/bin/tar`, zstd, and permission to run programs from `/tmp`. The unsigned Windows build was tested under Wine with a simulated server. Native Windows testing is still pending.
+The two Linux tar archives were tested on CachyOS. Both need a compatible glibc, GNU tar at `/usr/bin/tar`, zstd, and permission to run programs from `/tmp`. The unsigned Windows build was tested under Wine with a simulated server. Native Windows testing is still pending.
 
-## Get started
+## Linux AppImage
+
+The x86-64 AppImage bundles the themes, fonts, GTK 3 and VTE. It targets current CachyOS and Bazzite desktops with glibc 2.41 or newer. Tested on CachyOS and in a Fedora 44 container. Direct Bazzite testing is still pending. Run these commands in the folder where you saved the download.
+
+```sh
+chmod +x CloudCodex-x86_64.AppImage
+./CloudCodex-x86_64.AppImage
+```
+
+If FUSE is unavailable, run `./CloudCodex-x86_64.AppImage --appimage-extract-and-run`. In Bazzite, you can also use [Gear Lever](https://docs.bazzite.gg/Installing_and_Managing_Software/AppImage/) for desktop integration.
+
+Sign in on first launch. The AppImage stores settings separately from the extracted packages in `$XDG_CONFIG_HOME/cloudcodex/config.json` (normally `~/.config/cloudcodex/config.json`). To upgrade, close the app and replace the AppImage. Keep the login key on the same machine.
+
+## Get started with the archives
 
 1. Extract the entire archive into a private folder you can write to. Keep `themes/` and `config.json` beside the executable.
 2. Run `./cloudcodex` on Linux or double-click `cloudcodex.exe` on Windows.
@@ -76,7 +90,7 @@ Open **Settings → Check for updates** to compare the installed version with th
 
 When a newer version is available, the toolbar shows **Settings ↑**. Choose **View release** in Settings to open the download page. CloudCodex leaves downloading and installation to you.
 
-To update, close CloudCodex, extract the new version to a fresh folder, then copy your existing `config.json` into it on the same machine and user account.
+To update an archive installation, close CloudCodex, extract the new version to a fresh folder, then copy your existing `config.json` into it on the same machine and user account.
 
 ## Build from source
 
@@ -94,6 +108,10 @@ Install CMake, pkg-config, GTK 3, VTE 2.91, libsoup 3, glib-networking, libsodiu
 ```
 
 Use `./build-linux.sh system` for a smaller package that relies on system libraries, or omit the argument to build all three variants.
+
+### Build the Linux AppImage
+
+On x86-64 Linux, install Docker, curl and the standard GNU command-line tools. With Docker running, use `./build-appimage.sh`. It checks the SHA-256 digest of the pinned AppImage runtime, builds in Debian 13 and writes `dist/CloudCodex-x86_64.AppImage`. The first build downloads a compiler and the GTK development libraries into a local container image. Docker is only needed to build the file.
 
 ### Windows cross-build
 

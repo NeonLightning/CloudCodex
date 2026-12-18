@@ -22,7 +22,7 @@ using J = nlohmann::json;
 namespace fs = std::filesystem;
 using Action = function<void()>;
 using Reply = function<void(J)>;
-inline fs::path homeDir;
+inline fs::path homeDir, configFile;
 inline J config;
 inline string str(const J &obj, const char *key, string fallback = "") {
   if (obj.contains(key) && obj[key].is_string())
@@ -39,7 +39,7 @@ void unlockConfig();
 void flushPreferences();
 void savePreferences();
 inline void writeConfig(const string &data) {
-  auto path = (homeDir / "config.json").string();
+  auto path = configFile.string();
   GError *err = nullptr;
   if (!g_file_set_contents_full(path.c_str(), data.c_str(), -1,
                                 G_FILE_SET_CONTENTS_CONSISTENT, 0600, &err)) {

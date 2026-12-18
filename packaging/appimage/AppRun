@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+base=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+export LD_LIBRARY_PATH="$base/usr/lib"
+export GIO_MODULE_DIR="$base/usr/lib/gio/modules"
+export GSETTINGS_SCHEMA_DIR="$base/usr/share/glib-2.0/schemas"
+export GDK_PIXBUF_MODULE_FILE="$base/usr/lib/loaders.cache"
+# Use the desktop's Fontconfig with its own font rules when available.
+if [ ! -r /usr/lib64/libfontconfig.so.1 ] || [ ! -r /etc/fonts/fonts.conf ]; then
+    export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$base/usr/lib/fallback"
+    export FONTCONFIG_PATH="$base/etc/fonts"
+    export FONTCONFIG_FILE="$FONTCONFIG_PATH/fonts.conf"
+fi
+export XDG_DATA_DIRS="$base/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+unset CLOUDCODEX_APPDIR GTK_PATH GIO_EXTRA_MODULES
+exec "$base/usr/bin/cloudcodex" "$@"

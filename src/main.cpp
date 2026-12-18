@@ -158,7 +158,13 @@ int main(int argc, char **argv) {
     else if (!fs::exists(homeDir / "themes") &&
              fs::exists(homeDir.parent_path() / "themes"))
       homeDir = homeDir.parent_path();
-    config = J::parse(ifstream(homeDir / "config.json"), nullptr, false);
+    configFile = homeDir / "config.json";
+#ifdef CLOUDCODEX_APPIMAGE
+    // The mounted AppImage only holds read-only program and theme files.
+    configFile = fs::path(g_get_user_config_dir()) / "cloudcodex/config.json";
+    fs::create_directories(configFile.parent_path());
+#endif
+    config = J::parse(ifstream(configFile), nullptr, false);
     if (!config.is_object())
       config = J::object();
     unlockConfig();
