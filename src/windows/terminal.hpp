@@ -619,14 +619,15 @@ LRESULT CALLBACK terminalProc(HWND w, UINT m, WPARAM k, LPARAM l) {
     return 0;
   case WM_CONTEXTMENU: {
     HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING, 1, L"Copy");
+    auto selected = anchor >= 0 ? rangeText(anchor, endSel) : wstring{};
+    AppendMenuW(menu, MF_STRING | (selected.empty() ? MF_GRAYED : 0), 1, L"Copy");
     AppendMenuW(menu, MF_STRING, 2, L"Paste");
     POINT pt;
     GetCursorPos(&pt);
     int id = TrackPopupMenu(menu, TPM_RETURNCMD, pt.x, pt.y, 0, w, nullptr);
     DestroyMenu(menu);
-    if (id == 1 && anchor >= 0)
-      copyText(rangeText(anchor, endSel));
+    if (id == 1)
+      copyText(selected);
     if (id == 2)
       pasteClipboard();
     return 0;

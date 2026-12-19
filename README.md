@@ -123,7 +123,9 @@ Click **?** beside **NEURALDECK** for the full shortcut list.
 | F8 | Cycle through Codex, Hermes and Copilot |
 | Ctrl + Shift + C | Copy selected terminal text |
 | Ctrl + V, Ctrl + Shift + V or Shift + Insert | Paste text or an image |
-| Ctrl + C | Interrupt the running command |
+| Ctrl + C | Copy selected text, or interrupt when nothing is selected |
+
+Drag across terminal text and press **Ctrl+C**, **Ctrl+Shift+C**, **Ctrl+Insert**, or right-click **Copy**. In Linux Codex sessions, dragging selects text locally and single clicks still go to Codex. Screen updates wait while you select and resume when you copy, type, scroll or click away. They resume automatically after 30 seconds or 4 MiB of queued output. Hold **Shift** while dragging in other terminals if an application captures the mouse.
 
 ### Paste a screenshot
 

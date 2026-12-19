@@ -1272,6 +1272,16 @@ bool shortcut(MSG &m) {
     }
     return false;
   }
+  // Handle copy before TranslateMessage can also generate a Ctrl+C interrupt.
+  if (GetFocus() == term && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0 &&
+      ((k == 'C' && (anchor >= 0 || GetKeyState(VK_SHIFT) < 0)) ||
+       (k == VK_INSERT && GetKeyState(VK_SHIFT) >= 0))) {
+    if (anchor >= 0)
+      copyText(rangeText(anchor, endSel));
+    else
+      status("Select text first");
+    return true;
+  }
   if(GetFocus()==ctl(FileRows) && k==VK_RETURN){filePanel::openItem();return true;}
   if(GetFocus()==ctl(FileRows) && k==VK_DELETE){action(FileDelete);return true;}
   switch (k) {

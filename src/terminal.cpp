@@ -2,6 +2,7 @@
 #include "terminal_widget.hpp"
 #include "transcript_scroll.hpp"
 #include "ui.hpp"
+#include <sys/socket.h>
 namespace {
 string urlAt(GdkEventButton *ev) {
   auto e = (GdkEvent *)ev;
@@ -26,6 +27,85 @@ void browse(string url) {
     g_error_free(err);
   }
 }
+string selection(VteTerminal *term) {
+  if (!vte_terminal_get_has_selection(term))
+    return {};
+  g_autofree auto value = vte_terminal_get_text_selected(term, VTE_FORMAT_TEXT);
+  return value ? value : "";
+}
+void copySelection(const string &value) {
+  if (value.empty()) {
+    status("Select text first · hold Shift while dragging if the app captures the mouse");
+    return;
+  }
+  copyText(value);
+  status("Copied to clipboard");
+}
+// Codex draws its own highlight for mouse reports. Defer a plain left press
+// until we know whether to forward a click or start a native VTE selection.
+struct CodexPointer {
+  // Keep Codex repaints from erasing VTE's selection. Only the local
+  // bridge buffers output; the remote session continues running.
+  int control = -1;
+  void hold(bool enable) {
+    if (control >= 0)
+      send(control, enable ? "1" : "0", 1, MSG_NOSIGNAL | MSG_DONTWAIT);
+  }
+  GdkEvent *down = nullptr;
+  bool replaying = false, selecting = false;
+  ~CodexPointer() { clear(); if (control >= 0) close(control); }
+  void clear() {
+    if (down) gdk_event_free(down);
+    down = nullptr;
+    selecting = false;
+  }
+  void replay(GtkWidget *w, bool drag) {
+    auto event = down;
+    down = nullptr;
+    selecting = drag;
+    vte_terminal_unselect_all(VTE_TERMINAL(w));
+    if (drag) {
+      event->button.state |= GDK_SHIFT_MASK;
+    }
+    replaying = true;
+    gtk_widget_event(w, event);
+    replaying = false;
+    gdk_event_free(event);
+  }
+};
+gboolean codexPointer(GtkWidget *w, GdkEvent *event, gpointer data) {
+  auto &p = *static_cast<CodexPointer *>(data);
+  if (p.replaying) return FALSE;
+  if (event->type == GDK_BUTTON_PRESS && event->button.button == 1) {
+    p.clear();
+    p.hold(true);
+    if (!(event->button.state & gtk_accelerator_get_default_mod_mask())) {
+      p.down = gdk_event_copy(event);
+      return TRUE;
+    }
+  } else if (event->type == GDK_MOTION_NOTIFY && (event->motion.state & GDK_BUTTON1_MASK)) {
+    if (p.down) {
+      if (!gtk_drag_check_threshold(w, p.down->button.x, p.down->button.y,
+                                    event->motion.x, event->motion.y)) return TRUE;
+      p.replay(w, true);
+    }
+    if (p.selecting) event->motion.state |= GDK_SHIFT_MASK;
+  } else if (event->type == GDK_BUTTON_RELEASE && event->button.button == 1) {
+    if (p.down) p.replay(w, false);
+    if (p.selecting) event->button.state |= GDK_SHIFT_MASK;
+    p.clear();
+  } else if (event->type == GDK_2BUTTON_PRESS || event->type == GDK_3BUTTON_PRESS) {
+    if (p.down) p.replay(w, true);
+    if (p.selecting) event->button.state |= GDK_SHIFT_MASK;
+  } else if (event->type == GDK_GRAB_BROKEN) {
+    p.clear();
+    p.hold(false);
+  } else if (event->type == GDK_SCROLL ||
+             (event->type == GDK_FOCUS_CHANGE && !event->focus_change.in)) {
+    p.hold(false);
+  }
+  return FALSE;
+}
 string pressed;
 int x, y;
 gboolean press(GtkWidget *w, GdkEventButton *e, gpointer) {
@@ -44,8 +124,12 @@ gboolean press(GtkWidget *w, GdkEventButton *e, gpointer) {
     menuEntry(m, "Open Link", [uri] { browse(uri); });
     menuEntry(m, "Copy Link", [uri] { copyText(uri); });
   }
-  menuEntry(m, "Copy", [] {
-    vte_terminal_copy_clipboard_format(terminal, VTE_FORMAT_TEXT);
+  // Preserve the selected text before the popup takes focus or the TUI redraws.
+  menuEntry(m, "Copy", [value = selection(VTE_TERMINAL(w))] {
+    copySelection(value);
+    if (terminal)
+      if (auto p = static_cast<CodexPointer *>(g_object_get_data(G_OBJECT(terminal), "codex-pointer")))
+        p->hold(false);
   });
   menuEntry(m, "Paste", [] { clipboard::paste(); });
   popup(m, (GdkEvent *)e, w);
@@ -58,7 +142,7 @@ gboolean release(GtkWidget *w, GdkEventButton *e, gpointer) {
   pressed.clear();
   return false;
 }
-gboolean keys(GtkWidget *, GdkEventKey *e, gpointer) {
+gboolean keys(GtkWidget *w, GdkEventKey *e, gpointer) {
   auto key = gdk_keyval_to_lower(e->keyval);
   auto mod = e->state & gtk_accelerator_get_default_mod_mask();
   if ((key == GDK_KEY_v && (mod == GDK_CONTROL_MASK ||
@@ -67,8 +151,13 @@ gboolean keys(GtkWidget *, GdkEventKey *e, gpointer) {
     clipboard::paste();
     return true;
   }
-  if (key == GDK_KEY_c && mod == (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) {
-    vte_terminal_copy_clipboard_format(terminal, VTE_FORMAT_TEXT);
+  bool plainCopy = key == GDK_KEY_c && mod == GDK_CONTROL_MASK;
+  if (plainCopy || (key == GDK_KEY_c && mod == (GDK_CONTROL_MASK | GDK_SHIFT_MASK)) ||
+      (key == GDK_KEY_Insert && mod == GDK_CONTROL_MASK)) {
+    auto value = selection(VTE_TERMINAL(w));
+    if (plainCopy && value.empty())
+      return false; // Ctrl+C without a selection interrupts the foreground command.
+    copySelection(value);
     return true;
   }
   return false;
@@ -471,8 +560,28 @@ void openTerminal(string path, string sid, string mode) {
                   mode.data(), nullptr};
   setActivity("CONNECTING");
   status(path);
-  vte_terminal_spawn_async(
-      terminal, VTE_PTY_DEFAULT, nullptr, args, nullptr, G_SPAWN_DEFAULT,
+  int channel[2] = {-1, -1}, target = 3;
+  bool controlled = mode != "bash" &&
+      socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, channel) == 0;
+  if (controlled) {
+    auto pointer = new CodexPointer;
+    pointer->control = channel[0];
+    g_object_set_data_full(G_OBJECT(termWidget), "codex-pointer", pointer,
+        [](gpointer data) { delete static_cast<CodexPointer *>(data); });
+    g_signal_connect(termWidget, "event", G_CALLBACK(codexPointer), pointer);
+    g_signal_connect(termWidget, "event-after",
+        G_CALLBACK(+[](GtkWidget *w, GdkEvent *event, gpointer data) {
+          if ((event->type == GDK_KEY_PRESS && !event->key.is_modifier) ||
+              (event->type == GDK_BUTTON_RELEASE && event->button.button == 1 &&
+               !vte_terminal_get_has_selection(VTE_TERMINAL(w))))
+            static_cast<CodexPointer *>(data)->hold(false);
+        }), pointer);
+  }
+  // VTE takes ownership of the child socket.
+  const char *env[] = {"NEURALDECK_SELECTION_FD=3", nullptr};
+  vte_terminal_spawn_with_fds_async(
+      terminal, VTE_PTY_DEFAULT, nullptr, args, controlled ? env : nullptr,
+      channel + 1, controlled ? 1 : 0, &target, controlled ? 1 : 0, G_SPAWN_DEFAULT,
       nullptr, nullptr, nullptr, -1, nullptr,
       [](VteTerminal *t, GPid, GError *e, gpointer) {
         if (t == terminal && e)

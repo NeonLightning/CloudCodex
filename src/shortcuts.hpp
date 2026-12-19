@@ -17,7 +17,7 @@ inline constexpr Shortcut shortcuts[] = {
     {"Ctrl + V", "Paste text or an image"},
     {"Ctrl + Shift + V", "Paste text or an image"},
     {"Shift + Insert", "Paste text or an image"},
-    {"Ctrl + C", "Interrupt the running command"},
+    {"Ctrl + C", "Copy selection, otherwise interrupt"},
     {"?", "Show Codex shortcuts at an empty prompt"},
     {"/", "Browse Codex slash commands"},
     {"Alt + F4", "Close the window"}};

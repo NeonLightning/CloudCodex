@@ -7,6 +7,33 @@ SoupWebsocketConnection *socketConn = nullptr;
 GMainLoop *loop;
 string pending;
 bool plain = false;
+string buffered;
+guint resumeTimer = 0;
+void resumeOutput() {
+  if (resumeTimer) g_source_remove(resumeTimer);
+  resumeTimer = 0;
+  if (!buffered.empty()) {
+    cout << buffered << flush;
+    buffered.clear();
+  }
+}
+gboolean selectionControl(int fd, GIOCondition condition, gpointer) {
+  char commands[64];
+  auto n = read(fd, commands, sizeof commands);
+  if (n <= 0 || (condition & (G_IO_HUP | G_IO_ERR))) {
+    resumeOutput();
+    close(fd);
+    return G_SOURCE_REMOVE;
+  }
+  if (commands[n - 1] == '0') resumeOutput();
+  else if (!resumeTimer)
+    resumeTimer = g_timeout_add_seconds(30, [](gpointer) -> gboolean {
+      resumeTimer = 0;
+      resumeOutput();
+      return G_SOURCE_REMOVE;
+    }, nullptr);
+  return G_SOURCE_CONTINUE;
+}
 void sendFrame(const J &msg) {
   if (socketConn && soup_websocket_connection_get_state(socketConn) ==
                         SOUP_WEBSOCKET_STATE_OPEN) {
@@ -38,7 +65,10 @@ void message(SoupWebsocketConnection *, int type, GBytes *b, gpointer) {
       g_autofree auto uri=g_filename_to_uri(cwd.c_str(),nullptr,nullptr);
       if(uri)cout<<"\033]7;"<<uri<<"\007";
     }
-    cout << data << flush;
+    if (resumeTimer && buffered.size() + data.size() > 4 * 1024 * 1024)
+      resumeOutput();
+    if (resumeTimer) buffered += data;
+    else cout << data << flush;
   } else if (kind == "error") {
     cerr << str(o, "message", "CloudCLI error") << endl;
     g_main_loop_quit(loop);
@@ -72,6 +102,8 @@ gboolean input(gint fd, GIOCondition, gpointer) {
 int shell(int argc, char **argv) {
   string project = argv[2], sid = argv[3], url = str(config, "url");
   plain = string(argv[4]) == "bash";
+  if (!plain && g_strcmp0(g_getenv("NEURALDECK_SELECTION_FD"), "3") == 0)
+    g_unix_fd_add(3, G_IO_IN, selectionControl, nullptr);
   bool restart = !plain && string(argv[4]) != "reattach";
   url.replace(0, 4, "ws");
   termios original{}, raw{};
@@ -141,6 +173,7 @@ int shell(int argc, char **argv) {
           &initial);
       title(plain ? "SHELL" : "READY");
       g_main_loop_run(loop);
+      resumeOutput();
       g_source_remove(timer);
       close(fd);
       g_source_remove(in);
